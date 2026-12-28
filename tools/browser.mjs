@@ -9,10 +9,11 @@ import { createTableServer } from '../server/http.mjs';
 
 const out = process.env.SCREENSHOTS;
 if (out) mkdirSync(out, {recursive: true});
-const app = createTableServer({pollMs: 2200});
+const mount = process.env.TEST_BASE_PATH || '/riichi/';
+const app = createTableServer({pollMs: 2200, basePath:mount});
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
-const url = 'http://127.0.0.1:' + app.server.address().port;
+const url = 'http://127.0.0.1:' + app.server.address().port + mount;
 let browser;
 const errors = [];
 const shot = async (page, name) => {
@@ -53,7 +54,7 @@ try {
   const pages=[];
   for (const viewport of screens) {
     const ctx=await browser.newContext({viewport,locale:'zh-CN',hasTouch:viewport.width<900});
-    await ctx.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
+    await ctx.route('**/*', route => route.request().url().startsWith(url) ? route.continue() : route.abort());
     const p = await ctx.newPage();
     p.setDefaultTimeout(12000);
     p.on('pageerror', err=>errors.push(err.message));
@@ -69,6 +70,7 @@ try {
   await phase(host,'lobby');
   assert(await button(host,'start').isDisabled());
   const invite=host.url();
+  assert.equal(new URL(invite).pathname,mount);
   assert.match(invite,/\?room=[1-9]\d{5}$/);
   for (const [i, p] of pages.slice(1).entries()) {
     await p.goto(invite);
@@ -114,8 +116,9 @@ try {
   // Drive this same local game to a crowded board. Each context only
   // reads its own ephemeral seat. Credentials never leave the browser.
   const advance = p => p.evaluate(async () => {
-    const {room,token}=JSON.parse(sessionStorage.getItem('fish-riichi-seat-v1'));
-    const path='/api/rooms/'+room;
+    const prefix=location.pathname.slice(0,-1);
+    const {room,token}=JSON.parse(sessionStorage.getItem('fish-riichi-seat-v1'+prefix));
+    const path=prefix+'/api/rooms/'+room;
     const headers={authorization:'Bearer '+token,'content-type':'application/json'};
     const {state} = await (await fetch(path,{headers})).json();
     const {turn,events,players,wind,outcome}=state.board;

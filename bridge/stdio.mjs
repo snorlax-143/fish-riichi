@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { tableOrigin } from './settings.mjs';
+import { tableOrigin, tableId } from './settings.mjs';
 
 const origin = tableOrigin(process.env.RIICHI_ORIGIN || 'http://127.0.0.1:4317');
 const path = process.env.RIICHI_SESSION_FILE && resolve(process.env.RIICHI_SESSION_FILE);
@@ -17,7 +17,7 @@ if (path && existsSync(path)) {
   }
   try { session = JSON.parse(readFileSync(path, 'utf8')); }
   catch { throw Error('Unable to read the private seat file'); }
-  if (session?.origin !== origin.origin || !/^\d{6}$/.test(session.room) || !/^[\w-]{43}$/.test(session.token)) {
+  if (session?.origin !== tableId(origin) || !/^\d{6}$/.test(session.room) || !/^[\w-]{43}$/.test(session.token)) {
     throw Error('Invalid session or wrong origin');
   }
 }
@@ -37,7 +37,7 @@ function clear(current) {
   }
 }
 async function api(who, suffix, body, signal) {
-  const url = new URL('/api/rooms/' + who.room + suffix, origin);
+  const url = new URL('api/rooms/' + who.room + suffix, origin);
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET', redirect: 'error',
     headers: {...(who.token && {authorization: 'Bearer ' + who.token}), ...(body && {'content-type': 'application/json'})},
@@ -79,7 +79,7 @@ tool('riichi_join', 'Request a seat at the specified table. A human host must ap
     joining = true;
     try {
       const {state, token} = await api({room}, '/join', {name, kind: 'external'}, signal);
-      const current = {room, token, origin: origin.origin};
+      const current = {room, token, origin: tableId(origin)};
       if (path) {
         try { writeFileSync(path, JSON.stringify(current), {flag: 'wx', mode: 0o600}); }
         catch {

@@ -2,7 +2,7 @@
 // literal. This command only writes the selected Cordis patch to stdout.
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tableOrigin } from './settings.mjs';
+import { tableOrigin, tableId } from './settings.mjs';
 
 const [input, session, ...extra] = process.argv.slice(2);
 if (!input || !session || extra.length || !isAbsolute(session)) {
@@ -22,7 +22,7 @@ const patch = [{
       command: process.execPath,
       args: [fileURLToPath(new URL('./stdio.mjs', import.meta.url))],
       env: {
-        RIICHI_ORIGIN: tableOrigin(input).origin,
+        RIICHI_ORIGIN: tableId(tableOrigin(input)),
         RIICHI_SESSION_FILE: resolve(session),
       },
       toolCallTimeoutMs: 60000,

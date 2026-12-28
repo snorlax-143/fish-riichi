@@ -4,7 +4,9 @@ const el = id => document.getElementById(id);
 const screen = el('screen');
 const code = new URLSearchParams(location.search).get('room');
 const invitation = /^[1-9]\d{5}$/.test(code) ? code : '';
-const key = 'fish-riichi-seat-v1';
+const base = new URL('./', import.meta.url);
+const prefix = base.pathname.slice(0, -1);
+const key = 'fish-riichi-seat-v1' + prefix;
 let session, state, poll, pending = false, selection, declaring = false;
 let offset = 0, hideAlert;
 const messages = {
@@ -14,6 +16,7 @@ const messages = {
   name_taken: '桌上已有同名玩家，请换个昵称。',
   full: '该桌已经满员。', waiting_full: '申请人数较多，请稍后重试。',
   already_started: '这桌已经开局。', need_four_ready: '四位玩家全部准备后才能开始。',
+  creation_limit: '开桌次数较多，请在 15 分钟后再试。',
   rate_limit: '操作太频繁，请稍候。', capacity: '当前可用牌桌已满，请稍后再试。',
   wrong_turn: '这个操作窗口已经结束。', invalid_action: '这项操作当前不可用。',
   no_request: '该申请已经撤回。', host_only: '只有房主能操作。', not_playing: '本场已结束。',
@@ -68,7 +71,7 @@ function home(join = !!invitation) {
 
 function lobby(s) {
   if (s.phase === 'pending') {
-    return `<div class="wait panel"><img src="/fish.svg" alt=""><p class="eyebrow">${format(s.format)} · ${s.code}</p>
+    return `<div class="wait panel"><img src="./fish.svg" alt=""><p class="eyebrow">${format(s.format)} · ${s.code}</p>
       <h1>等待房主确认</h1><p>已用「${escape(s.me.name)}」申请入座，请保留这个标签页。</p>
       ${action('leave','撤回申请')}</div>`;
   }
@@ -232,7 +235,7 @@ function accept(next, force=false) {
 }
 
 async function api(path, body, token, signal) {
-  const result=await fetch(path,{
+  const result=await fetch(prefix + path,{
     method:body?'POST':'GET',
     headers:{...(body && {'Content-Type':'application/json'}),...(token && {Authorization:'Bearer '+token})},
     body:body && JSON.stringify(body), credentials:'omit', redirect:'error',
@@ -251,7 +254,7 @@ function reset() {
   selection=null;
   declaring=false;
   try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
-  history.replaceState(null,'','/');
+  history.replaceState(null,'',base.pathname);
   home(false);
 }
 function problem(error) {
@@ -286,7 +289,7 @@ async function join(form) {
   session={token:result.token,room:result.state.code};
   try { sessionStorage.setItem(key,JSON.stringify(session)); }
   catch { toast('浏览器禁用了会话存储，请勿关闭或刷新页面。'); }
-  history.replaceState(null,'','/?room='+session.room);
+  history.replaceState(null,'',base.pathname+'?room='+session.room);
   accept(result.state,true);
   sync();
 }
@@ -328,7 +331,7 @@ async function click(btn) {
   if (op==='home') return reset();
   if (!state) return;
   if (op==='copyCode') return copy(state.code);
-  if (op==='copy') return copy(location.origin+'/?room='+state.code);
+  if (op==='copy') return copy(base.href+'?room='+state.code);
   if (op==='result') {
     const lines=state.seats.map((p,i)=>({rank:state.final.rank[i],text:p.name+' '+num(state.final.scores[i])+' 点'}))
       .sort((a,b)=>a.rank-b.rank).map(p=>p.rank+' 位　'+p.text);

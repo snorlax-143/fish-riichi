@@ -29,7 +29,9 @@ function overlay(origin, path) {
 test('DSH overlay requires a table origin and a separate private seat file', () => {
   const file = join(tmpdir(),'fish-example.local.json');
   overlay('https://riichi.example',file);
+  overlay('https://riichi.example/riichi/',file);
   for (const [origin,path] of [
+    ['https://riichi.example/riichi/?room=123456',file], ['https://riichi.example//',file],
     ['http://riichi.example',file], ['https://riichi.example/api',file],
     ['https://riichi.example','relative.json'], ['https://riichi.example',entrypoint],
   ]) {
@@ -42,7 +44,7 @@ test('DSH overlay requires a table origin and a separate private seat file', () 
 test('one external stdio participant, three web seats, reconnect and finish an east match', {timeout: 120000}, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'fish-stdio-'));
   const file = join(dir, 'seat.local.json');
-  const app = createTableServer({clock: () => 10000, pollMs: 2500});
+  const app = createTableServer({clock: () => 10000, pollMs: 2500, basePath:'/riichi/'});
   let client;
   t.after(async () => {
     await client?.close();
@@ -52,7 +54,7 @@ test('one external stdio participant, three web seats, reconnect and finish an e
   });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const origin = 'http://127.0.0.1:' + app.server.address().port;
+  const origin = 'http://127.0.0.1:' + app.server.address().port + '/riichi/';
   const {command:executable,args,env} = overlay(origin,file);
   async function connect() {
     const transport = new StdioClientTransport({
@@ -72,7 +74,7 @@ test('one external stdio participant, three web seats, reconnect and finish an e
     return JSON.parse(data);
   }
   async function http(path, token, body) {
-    const response = await fetch(origin + '/api/rooms' + path, {
+    const response = await fetch(origin + 'api/rooms' + path, {
       method: body ? 'POST' : 'GET',
       headers: {'content-type': 'application/json', ...(token && {authorization: 'Bearer ' + token})},
       body: body && JSON.stringify(body),

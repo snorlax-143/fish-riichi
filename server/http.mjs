@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { Problem, Platform } from './platform.mjs';
 
@@ -54,7 +55,7 @@ async function json(req) {
   return value;
 }
 
-function checkOrigin(req, origin) {
+function checkOrigin(req, origin, path) {
   // Trust only the configured site, never a forwarded host used as its own proof.
   const allowed = origin ? [new URL(origin).host]
     : ['127.0.0.1', 'localhost', '[::1]'].map(host => host + ':' + req.socket.localPort);
@@ -62,34 +63,56 @@ function checkOrigin(req, origin) {
   if (req.headers.origin && req.headers.origin !== (origin || 'http://' + req.headers.host)) {
     throw new Problem('invalid_origin', 403);
   }
-  if (req.headers['sec-fetch-site'] === 'cross-site' && req.url.startsWith('/api/')) {
+  if (req.headers['sec-fetch-site'] === 'cross-site' && path.startsWith('/api/')) {
     throw new Problem('invalid_origin', 403);
   }
 }
 
-// Only public lobby operations need the anonymous allowance. Forwarded
-// client IPs are deliberately not accepted from an untrusted request.
-function lobbyLimit() {
+// Forwarded addresses are used only in the loopback-only deployment.
+// The local reverse proxy must overwrite (never append) X-Real-IP.
+function lobbyLimit(trustProxy, clock) {
   const counters = new Map();
-  let window = 0;
-  return req => {
-    const now = Math.floor(Date.now() / 60000);
-    if (window !== now) { counters.clear(); window = now; }
-    const ip = req.socket.remoteAddress;
+  const minute = 60000;
+  let cleanup = 0;
+  return (req, creating) => {
+    let ip = req.socket.remoteAddress;
+    if (trustProxy) {
+      const forwarded = req.headers['x-real-ip'];
+      if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(ip) || !isIP(forwarded)) {
+        throw new Problem('invalid_proxy', 403);
+      }
+      ip = forwarded;
+    }
+    const now = clock();
+    if (now >= cleanup) {
+      for (const [k, bucket] of counters) if (now - bucket.last >= 15*minute) counters.delete(k);
+      cleanup = now + minute;
+    }
     if (counters.size >= 2048 && !counters.has(ip)) throw new Problem('busy', 429);
-    const n = (counters.get(ip) ?? 0) + 1;
-    if (n > 120) throw new Problem('rate_limit', 429);
-    counters.set(ip, n);
+    const bucket = counters.get(ip) ?? {requests:[], created:[], last:now};
+    bucket.requests = bucket.requests.filter(t => now-t<minute);
+    bucket.created = bucket.created.filter(t => now-t<15*minute);
+    if (bucket.requests.length >= (trustProxy ? 36 : 120)) throw new Problem('rate_limit', 429);
+    bucket.requests.push(now);
+    bucket.last = now;
+    counters.set(ip, bucket);
+    if (trustProxy && creating && bucket.created.length >= 4) throw new Problem('creation_limit', 429);
+    // Only a successful creation consumes a 15-minute slot.
+    return () => { if (trustProxy && creating) bucket.created.push(now); };
   };
 }
 
-export function createTableServer({filename, limit = 16, origin, clock, pollMs = 18000} = {}) {
+export function createTableServer({
+  filename, limit = 16, origin, clock = Date.now, pollMs = 18000, basePath = '/', trustProxy = false,
+} = {}) {
+  if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(basePath)) throw Error('Invalid BASE_PATH');
+  const prefix = basePath.slice(0,-1);
   if (origin) {
     const site = new URL(origin);
     if (site.origin !== origin || site.protocol !== 'https:') throw Error('PUBLIC_ORIGIN must be an HTTPS origin without a path');
   }
   const waiters = new Map();
-  const allow = lobbyLimit();
+  const allow = lobbyLimit(trustProxy, clock);
   let closing = false;
   function changed(code) {
     if (!waiters.has(code)) return;
@@ -134,13 +157,20 @@ export function createTableServer({filename, limit = 16, origin, clock, pollMs =
     headers(res);
     if (closing) throw new Problem('restarting', 503);
     if (!req.url.startsWith('/') || req.url.startsWith('//') || req.url.length > 512) throw new Problem('invalid_url');
-    checkOrigin(req, origin);
     let url;
     try { url = new URL(req.url, 'http://local'); }
     catch { throw new Problem('invalid_url'); }
     if (url.origin !== 'http://local') throw new Problem('invalid_url');
-    const path = url.pathname;
+    const path = url.pathname.slice(prefix.length);
+    checkOrigin(req, origin, path);
     const get = req.method === 'GET';
+    if (get && prefix && url.pathname === prefix) {
+      const code = url.searchParams.get('room');
+      const search = /^[1-9]\d{5}$/.test(code) ? '?room=' + code : '';
+      res.writeHead(308, {Location:basePath + search});
+      return res.end();
+    }
+    if (!url.pathname.startsWith(basePath)) throw new Problem('not_found',404);
     if (get && assets.has(path)) {
       const file = assets.get(path);
       res.writeHead(200, {'Content-Type': file.type});
@@ -149,14 +179,17 @@ export function createTableServer({filename, limit = 16, origin, clock, pollMs =
     if (get && path === '/healthz') return respond(res, 200, {ok: true});
     if (!get && req.method !== 'POST') throw new Problem('method', 405);
     if (!get && path === '/api/rooms') {
-      allow(req);
-      return respond(res, 201, table.create(await json(req)));
+      const body = await json(req);
+      const record = allow(req, true);
+      const room = table.create(body);
+      record();
+      return respond(res, 201, room);
     }
     const match = /^\/api\/rooms\/([1-9][0-9]{5})(\/join|\/command)?$/.exec(path);
     if (!match) throw new Problem('not_found', 404);
     const [, code, suffix] = match;
     if (!get && suffix === '/join') {
-      allow(req);
+      allow(req, false);
       return respond(res, 201, table.join(code, await json(req)));
     }
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];

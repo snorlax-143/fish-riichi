@@ -134,3 +134,39 @@ test('turn wait skips unrelated draws and returns only this participant’s opti
   assert(next.board.turn);
   assert.deepEqual((await answer).state,next);
 });
+
+test('isolated subpath serves assets and APIs, preserves invite, rejects aliases and cross-site access', async t => {
+  const {base,send}=await open(t,{basePath:'/riichi/'});
+  const r=await fetch(base+'/riichi?room=123456&ignored=1',{redirect:'manual'});
+  assert.equal(r.status,308);
+  assert.equal(r.headers.get('location'),'/riichi/?room=123456');
+  const html=await send('/riichi/');
+  assert.match(html,/src="\.\/app\.mjs"/);
+  assert.match(html,/href="\.\/table\.css"/);
+  assert.doesNotMatch(html,/(src|href)="\//);
+  assert.deepEqual(await send('/riichi/healthz'),{ok:true});
+  for (const other of ['/','/healthz','/riichi-other/','/riichi/../api/rooms','/riichi//healthz']) {
+    assert.equal((await send(other,{status:404})).error,'not_found');
+  }
+  assert.throws(()=>createTableServer({basePath:'//other/'}), /BASE_PATH/);
+  assert.throws(()=>createTableServer({basePath:'/../'}), /BASE_PATH/);
+  const room=await send('/riichi/api/rooms',{body:{name:'Guest'},status:201,headers:{origin:base}});
+  assert.equal((await send('/riichi/api/rooms/'+room.state.code,{token:room.token})).state.me.name,'Guest');
+  const bad=await send('/riichi/api/rooms',{body:{name:'Guest'},headers:{origin:'https://other.example'},status:403});
+  assert.equal(bad.error,'invalid_origin');
+});
+
+test('proxy lobby limit is per address; reject missing or chained addresses and expire creation quota',async t=>{
+  let now=1000;
+  const {send}=await open(t,{trustProxy:true,clock:()=>now});
+  const create=(ip,status)=>send('/api/rooms',{body:{name:'owner'},status,headers:ip?{'x-real-ip':ip}:{}});
+  assert.equal((await create('',403)).error,'invalid_proxy');
+  assert.equal((await create('192.0.2.1, 192.0.2.5',403)).error,'invalid_proxy');
+  const owner=await create('192.0.2.1',201);
+  for (let i=0;i<3;i++) await create('192.0.2.1',201);
+  assert.equal((await create('192.0.2.1',429)).error,'creation_limit');
+  await create('192.0.2.2',201);
+  await send('/api/rooms/'+owner.state.code+'/join',{body:{name:'peer'},headers:{'x-real-ip':'192.0.2.1'},status:201});
+  now+=900001;
+  await create('192.0.2.1',201);
+});

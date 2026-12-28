@@ -26,6 +26,10 @@ jobs:
         run: npm ci --ignore-scripts --no-fund --no-audit
       - name: Rules, privacy, admission, recovery and HTTP
         run: npm test
+      - name: Verify release gates and rollback
+        run: |
+          bash -n deploy/receive
+          python3 -I deploy/test_publisher.py
       - name: Repeated matches and snapshot restoration
         run: npm run test:soak
       - name: Table memory with 64 clients
@@ -40,3 +44,35 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome)"
           test -x "$CHROMIUM_PATH"
           npm run test:browser
+          TEST_BASE_PATH=/ npm run test:browser
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.RIICHI_DEPLOY == 'enabled'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 6
+    permissions: {}
+    concurrency:
+      group: riichi-production
+      cancel-in-progress: false
+    steps:
+      - name: Request the verified main revision
+        shell: bash
+        env:
+          SERVER: ${{ secrets.RIICHI_HOST }}
+          KNOWN: ${{ secrets.RIICHI_KNOWN_HOSTS }}
+          KEY: ${{ secrets.RIICHI_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SERVER" =~ ^[A-Za-z0-9.-]+$ && -n "$KNOWN" && -n "$KEY" ]]
+          dir=$(mktemp -d "$RUNNER_TEMP/riichi.XXXXXXXX")
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN" > "$dir/hosts"
+          unset KEY KNOWN
+          ssh -T -F /dev/null -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "fish-publish@$SERVER" "deploy $GITHUB_SHA $GITHUB_RUN_ID"

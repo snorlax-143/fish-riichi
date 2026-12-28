@@ -1,0 +1,247 @@
+#!/usr/bin/python3 -I
+"""Host-owned release command. No downloaded program runs as an administrator."""
+import base64
+import fcntl
+import gzip
+import hashlib
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from urllib.parse import urlparse
+import urllib.request
+
+REPO = 'snorlax-143/fish-riichi'
+API = 'https://api.github.com/repos/' + REPO
+ROOT = Path('/opt/fish-riichi')
+RELEASES = ROOT / 'releases'
+CURRENT = ROOT / 'current'
+PREVIOUS = ROOT / 'previous'
+DB = Path('/var/lib/fish-riichi/rooms.sqlite')
+UNIT = 'fish-riichi.service'
+FILES = {
+    'package.json', 'package-lock.json', 'LICENSE',
+    'server/main.mjs', 'server/referee.mjs', 'server/http.mjs', 'server/platform.mjs',
+    'web/index.html', 'web/app.mjs', 'web/tiles.mjs', 'web/table.css', 'web/fish.svg',
+}
+CORE = '@kobalab/majiang-core'
+CORE_PATH = 'node_modules/' + CORE
+MAX_BYTES = 8 * 1024 * 1024
+
+
+class Stop(Exception):
+    pass
+
+
+def require(ok, msg):
+    if not ok:
+        raise Stop(msg)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise Stop('unexpected redirect')
+
+
+def fetch(url):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    req = urllib.request.Request(url, headers={'User-Agent':'fish-riichi-release', 'Cache-Control':'no-cache'})
+    for attempt in range(3):
+        try:
+            with opener.open(req, timeout=12) as out:
+                body = out.read(MAX_BYTES + 1)
+                require(len(body) <= MAX_BYTES, 'download too large')
+                return body
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt == 2:
+                raise Stop('download failed from ' + urlparse(url).hostname) from exc
+            time.sleep(2 + attempt)
+
+
+def check_main(sha):
+    ref = json.loads(fetch(API + '/git/ref/heads/main?cache=' + str(time.time_ns())))
+    require(ref['object']['sha'] == sha, 'stale revision: expected the current main head')
+
+
+def verify_run(sha, run_id):
+    check_main(sha)
+    url = API + '/actions/runs/' + run_id
+    run = json.loads(fetch(url))
+    require(run['path'] == '.github/workflows/checks.yml'
+            and run['head_sha'] == sha and run['head_branch'] == 'main'
+            and run['head_repository']['full_name'] == REPO
+            and run['event'] in ('push', 'workflow_dispatch'), 'unexpected workflow or revision')
+    for n in range(4):
+        jobs = json.loads(fetch(url + '/jobs?filter=latest&cache=' + str(time.time_ns())))['jobs']
+        if any(j['name'] == 'test' and j['head_sha'] == sha and j['conclusion'] == 'success'
+               and j['run_attempt'] == run['run_attempt'] for j in jobs):
+            return
+        if n < 3:
+            time.sleep(3)
+    raise Stop('required CI test job has not succeeded')
+
+
+def copy_assets(compressed, prefix, allow, target):
+    # Only regular, bounded files matching our explicit layout. Never extract
+    # the archive as a tree or import its permissions, links or ownership.
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as gz:
+        raw = gz.read(MAX_BYTES + 1)
+    require(len(raw) <= MAX_BYTES, 'expanded archive too large')
+    written = set()
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as bundle:
+        for info in bundle:
+            if not info.name.startswith(prefix):
+                continue
+            rel = info.name[len(prefix):]
+            if not allow(rel):
+                continue
+            require(info.isfile() and rel not in written and info.size < 1024*1024, 'invalid archive member')
+            require(not rel.startswith('/') and '..' not in rel.split('/'), 'unexpected member path')
+            path = target / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.extractfile(info) as inp, path.open('xb') as out:
+                shutil.copyfileobj(inp, out)
+            written.add(rel)
+    return written
+
+
+def build(sha):
+    dest = RELEASES / sha
+    if dest.exists():
+        require(not dest.is_symlink() and (dest / 'REVISION').read_text().strip() == sha, 'release conflict')
+        return dest
+    src = fetch('https://codeload.github.com/' + REPO + '/tar.gz/' + sha)
+    with tempfile.TemporaryDirectory(dir=RELEASES) as folder:
+        stage = Path(folder)
+        names = copy_assets(src, 'fish-riichi-' + sha + '/', FILES.__contains__, stage)
+        require(names == FILES, 'incomplete application')
+        package = json.loads((stage / 'package.json').read_bytes())
+        lock = json.loads((stage / 'package-lock.json').read_bytes())['packages']
+        require(set(lock) == {'', CORE_PATH} and set(package['dependencies']) == {CORE}, 'unexpected dependencies')
+        core = lock[CORE_PATH]
+        version = core['version']
+        require(re.fullmatch(r'\d+\.\d+\.\d+', version) and package['dependencies'][CORE] == version,
+                'core version mismatch')
+        url = 'https://registry.npmjs.org/' + CORE + '/-/majiang-core-' + version + '.tgz'
+        require(core['resolved'] == url, 'unexpected registry')
+        data = fetch(url)
+        digest = 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode()
+        require(digest == core['integrity'], 'package integrity mismatch')
+        files = copy_assets(data, 'package/',
+                            lambda path: path in ('package.json','LICENSE') or re.fullmatch(r'lib/[\w-]+\.js', path),
+                            stage / CORE_PATH)
+        require({'package.json','lib/index.js','LICENSE'} <= files, 'core incomplete')
+        (stage / 'REVISION').write_text(sha + '\n')
+        stage.chmod(0o755)
+        stage.rename(dest)
+    return dest
+
+
+def active_game():
+    if not DB.exists():
+        return False
+    require(not DB.is_symlink() and DB.is_file(), 'invalid database file')
+    uri = DB.as_uri() + '?mode=ro'
+    db = sqlite3.connect(uri, uri=True, timeout=3)
+    try:
+        db.execute('PRAGMA trusted_schema=OFF')
+        return db.execute("SELECT 1 FROM rooms WHERE expires > ? AND json_extract(body, '$.phase') = 'playing' LIMIT 1",
+                          (int(time.time()*1000),)).fetchone() is not None
+    finally:
+        db.close()
+
+
+def point(link, dest):
+    slot = ROOT / ('.' + link.name + '.new')
+    if slot.is_symlink():
+        slot.unlink()
+    slot.symlink_to(dest)
+    os.replace(slot, link)
+
+
+def control(action):
+    subprocess.run(['/usr/bin/systemctl',action,UNIT],check=True,timeout=40,
+                   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL)
+
+
+def healthy(site):
+    for _ in range(24):
+        conn = http.client.HTTPConnection('127.0.0.1',4317,timeout=2)
+        try:
+            conn.request('GET','/riichi/healthz',headers={'Host':site})
+            res = conn.getresponse()
+            if res.status == 200 and json.loads(res.read(1024)) == {'ok':True}:
+                return True
+        except (OSError,http.client.HTTPException,ValueError):
+            pass
+        finally:
+            conn.close()
+        time.sleep(0.4)
+    return False
+
+
+def switch(dest, site):
+    prior = CURRENT.resolve(strict=True) if CURRENT.is_symlink() else None
+    if prior == dest and healthy(site):
+        return
+    if prior:
+        require(prior.parent == RELEASES and re.fullmatch('[0-9a-f]{40}',prior.name), 'invalid prior release')
+        require(not active_game(), 'active game: retry when the table is idle')
+        control('stop')
+    try:
+        # Close the race with starts between the first check and shutdown.
+        if prior:
+            require(not active_game(), 'game just started: release postponed')
+        point(CURRENT,dest)
+        control('start')
+        require(healthy(site), 'health check failed')
+        if prior:
+            point(PREVIOUS,prior)
+    except Exception:
+        control('stop')
+        if prior:
+            point(CURRENT,prior)
+            control('start')
+            require(healthy(site), 'rollback needs attention')
+        elif CURRENT.is_symlink():
+            CURRENT.unlink()
+        raise
+
+
+def main():
+    require(os.geteuid() == 0 and len(sys.argv)==1, 'invalid invocation')
+    os.umask(0o022)
+    os.chdir(ROOT)
+    os.environ.clear()
+    os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin',LANG='C',HOME='/root')
+    line = sys.stdin.buffer.readline(80)
+    require(re.fullmatch(rb'[0-9a-f]{40} [0-9]{1,20}\n',line), 'expected a commit and workflow run')
+    sha, run_id = line.decode('ascii').split()
+    origin = Path('/etc/fish-riichi/site.env').read_text().strip()
+    require(re.fullmatch(r'PUBLIC_ORIGIN=https://[a-zA-Z0-9.-]+',origin), 'invalid site configuration')
+    with (ROOT / '.publish.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        verify_run(sha, run_id)
+        print('Verified main and CI',sha,flush=True)
+        release = build(sha)
+        check_main(sha)
+        switch(release,origin.split('://')[1])
+        print('Healthy release',sha,flush=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Stop as e:
+        sys.exit(str(e))
+    except Exception as e:
+        sys.exit('Release failed: ' + type(e).__name__)

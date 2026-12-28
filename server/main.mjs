@@ -8,6 +8,11 @@ const filename = resolve(process.env.DATA_DIR || '.data', 'rooms.sqlite');
 const origin = process.env.PUBLIC_ORIGIN || undefined;
 const host = process.env.HOST ?? '127.0.0.1';
 if (!origin && !['127.0.0.1', '::1'].includes(host)) throw Error('non-loopback binding requires PUBLIC_ORIGIN');
-const app = createTableServer({filename, limit: Number(process.env.ROOM_LIMIT ?? 16), origin});
-app.server.listen(port, host, () => console.log('Fish Riichi', origin ?? 'http://' + (host === '::1' ? '[::1]' : host) + ':' + port));
+const basePath = process.env.BASE_PATH || '/';
+const trustProxy = process.env.TRUST_PROXY === '1';
+if (trustProxy && (!origin || !['127.0.0.1','::1'].includes(host))) {
+  throw Error('TRUST_PROXY requires a loopback listener and PUBLIC_ORIGIN');
+}
+const app = createTableServer({filename, limit: Number(process.env.ROOM_LIMIT ?? 16), origin, basePath, trustProxy});
+app.server.listen(port, host, () => console.log('Fish Riichi', (origin ?? 'http://' + (host === '::1' ? '[::1]' : host) + ':' + port) + basePath));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close());

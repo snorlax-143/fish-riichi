@@ -1,0 +1,10 @@
+#!/bin/bash
+# The deployment account has a single restricted key, no shell or forwarding.
+set -euo pipefail
+export PATH=/usr/bin:/bin
+if [[ "${SSH_ORIGINAL_COMMAND:-}" =~ ^deploy\ ([a-f0-9]{40})\ ([0-9]{1,20})$ ]]; then
+  printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" | sudo -n /usr/local/libexec/fish-riichi/publish
+else
+  echo 'Expected a main branch release and its checks run.' >&2
+  exit 64
+fi
