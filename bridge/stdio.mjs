@@ -5,13 +5,9 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { tableOrigin } from './settings.mjs';
 
-const origin = new URL(process.env.RIICHI_ORIGIN || 'http://127.0.0.1:4317');
-const local = ['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname);
-if (origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash
-    || !(origin.protocol === 'https:' || (origin.protocol === 'http:' && local))) {
-  throw Error('RIICHI_ORIGIN requires HTTPS or a loopback HTTP origin');
-}
+const origin = tableOrigin(process.env.RIICHI_ORIGIN || 'http://127.0.0.1:4317');
 const path = process.env.RIICHI_SESSION_FILE && resolve(process.env.RIICHI_SESSION_FILE);
 let session;
 if (path && existsSync(path)) {

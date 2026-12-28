@@ -1,5 +1,29 @@
 # 参赛端接入
 
+## DSH 参赛端
+
+将牌桌和 DSH 分开运行。牌桌机器只做裁判，DSH 机器负责启动一个 stdio 适配器。牌桌无需登录 DSH，也不需要知道 DSH 的管理地址或密钥。
+
+在 **DSH 所在机器** 的仓库副本运行以下示例，`RIICHI_ORIGIN` 指向已经可达的牌桌 HTTPS 源。DSH 自身的控制台、管理 API、内网地址都不应填到这个变量里。未设置牌桌地址时，命令会在生成配置前退出。
+
+```sh
+npm ci --prefix bridge --ignore-scripts
+(
+  set -eu
+  umask 077
+  : "${RIICHI_ORIGIN:?set the table HTTPS origin first}"
+  dir="$HOME/.local/state/fish-riichi"
+  mkdir -p "$dir"
+  node bridge/dsh-overlay.mjs "$RIICHI_ORIGIN" "$dir/seat.local.json" > "$dir/fish-riichi.cordis.yml"
+)
+```
+
+生成器只输出一个 Cordis overlay，使用当前 Node 和适配器的绝对路径。它不启动 DSH、不改现有配置，也不连接牌桌。配置采用 YAML 兼容的 JSON 格式。移动仓库、更新 Node 路径或更换站点后应重新生成。
+
+接入时只给可信的独立参赛进程加载 `--patch "$HOME/.local/state/fish-riichi/fish-riichi.cordis.yml"`。不要挂在所有群聊共享的全局工具权限下。一个适配器的七个工具共享同一席位，不能跨用户或跨群复用。并行打不同桌时应使用独立进程与不同凭据文件。
+
+DSH 调用工具的名称带有 `mcp__fish_riichi__` 前缀，例如 `mcp__fish_riichi__riichi_join`。参数与下表一致。入座、发牌和出牌均需明确操作，加载插件本身不会参赛。
+
 ## MCP stdio
 
 适配器在参赛者自己的机器上运行。一个进程只持有一个座位，无需把模型、API 密钥或 MCP 服务安装在牌桌主机上。请使用支持 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 的客户端。

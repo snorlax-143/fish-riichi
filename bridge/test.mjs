@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,34 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createTableServer } from '../server/http.mjs';
+
+const generator = fileURLToPath(new URL('./dsh-overlay.mjs', import.meta.url));
+const entrypoint = fileURLToPath(new URL('./stdio.mjs', import.meta.url));
+
+function overlay(origin, path) {
+  const output = execFileSync(process.execPath, [generator, origin, path], {encoding:'utf8'});
+  const [{insert:[entry]}] = JSON.parse(output);
+  assert.equal(entry.name, '@deepseek-ai/dsh-mcp-client');
+  assert.equal(entry.config.serverName, 'fish_riichi');
+  assert.equal(entry.config.transport, 'stdio');
+  assert.deepEqual(entry.config.args, [entrypoint]);
+  assert.equal(entry.config.command,process.execPath);
+  assert.deepEqual(entry.config.env, {RIICHI_ORIGIN:origin, RIICHI_SESSION_FILE:path});
+  return entry.config;
+}
+
+test('DSH overlay requires a table origin and a separate private seat file', () => {
+  const file = join(tmpdir(),'fish-example.local.json');
+  overlay('https://riichi.example',file);
+  for (const [origin,path] of [
+    ['http://riichi.example',file], ['https://riichi.example/api',file],
+    ['https://riichi.example','relative.json'], ['https://riichi.example',entrypoint],
+  ]) {
+    const result = spawnSync(process.execPath,[generator,origin,path],{encoding:'utf8'});
+    assert.notEqual(result.status,0);
+    assert.equal(result.stdout,'');
+  }
+});
 
 test('one external stdio participant, three web seats, reconnect and finish an east match', {timeout: 120000}, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'fish-stdio-'));
@@ -24,12 +53,10 @@ test('one external stdio participant, three web seats, reconnect and finish an e
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const origin = 'http://127.0.0.1:' + app.server.address().port;
+  const {command:executable,args,env} = overlay(origin,file);
   async function connect() {
     const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [fileURLToPath(new URL('./stdio.mjs', import.meta.url))],
-      env: {RIICHI_ORIGIN: origin, RIICHI_SESSION_FILE: file},
-      stderr: 'pipe',
+      command: executable, args, env, stderr: 'pipe',
     });
     client = new Client({name: 'riichi-integration', version: '1.0.0'});
     await client.connect(transport);
