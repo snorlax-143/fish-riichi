@@ -1,0 +1,42 @@
+name: Table checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install just the referee
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Rules, privacy, admission, recovery and HTTP
+        run: npm test
+      - name: Repeated matches and snapshot restoration
+        run: npm run test:soak
+      - name: Table memory with 64 clients
+        run: npm run test:memory
+      - name: Optional external participant
+        run: |
+          npm ci --prefix bridge --ignore-scripts --no-fund --no-audit
+          npm run test:bridge
+      - name: Four isolated browser contexts
+        run: |
+          npm ci --prefix tools --ignore-scripts --no-fund --no-audit
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          test -x "$CHROMIUM_PATH"
+          npm run test:browser

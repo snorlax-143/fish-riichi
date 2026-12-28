@@ -1,0 +1,19 @@
+{
+  "name": "fish-riichi-stdio",
+  "version": "0.1.0",
+  "description": "Optional MCP stdio adapter for a participant, runs outside the table host",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "scripts": {
+    "start": "node stdio.mjs",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}

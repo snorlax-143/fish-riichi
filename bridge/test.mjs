@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createTableServer } from '../server/http.mjs';
+
+test('one external stdio participant, three web seats, reconnect and finish an east match', {timeout: 120000}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'fish-stdio-'));
+  const file = join(dir, 'seat.local.json');
+  const app = createTableServer({clock: () => 10000, pollMs: 2500});
+  let client;
+  t.after(async () => {
+    await client?.close();
+    await app.close();
+    if (existsSync(file)) unlinkSync(file);
+    rmdirSync(dir);
+  });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const origin = 'http://127.0.0.1:' + app.server.address().port;
+  async function connect() {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [fileURLToPath(new URL('./stdio.mjs', import.meta.url))],
+      env: {RIICHI_ORIGIN: origin, RIICHI_SESSION_FILE: file},
+      stderr: 'pipe',
+    });
+    client = new Client({name: 'riichi-integration', version: '1.0.0'});
+    await client.connect(transport);
+  }
+  async function call(name, args = {}, error = '') {
+    const answer = await client.callTool({name: 'riichi_' + name, arguments: args});
+    const data = answer.content[0].text;
+    assert.doesNotMatch(data, /"(token|reply|receipts|_pai|_paipu|key)":/);
+    if (error) {
+      assert(answer.isError);
+      assert.equal(JSON.parse(data).error, error);
+    } else assert(!answer.isError, data.slice(0, 80));
+    return JSON.parse(data);
+  }
+  async function http(path, token, body) {
+    const response = await fetch(origin + '/api/rooms' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {'content-type': 'application/json', ...(token && {authorization: 'Bearer ' + token})},
+      body: body && JSON.stringify(body),
+    });
+    assert(response.ok, 'HTTP ' + response.status);
+    return response.json();
+  }
+  const host = await http('', null, {name: 'Host'});
+  const room = host.state.code;
+  const web = [host.token];
+  const command = (token, body) => http('/' + room + '/command', token, body);
+  const approve = id => command(host.token, {op: 'accept', id});
+  await connect();
+  const names = (await client.listTools()).tools.map(t => t.name).sort();
+  assert.deepEqual(names, ['act','join','leave','ready','result','state','wait_turn'].map(n => 'riichi_' + n));
+  await call('state', {}, 'not_joined');
+  const pending = await call('join', {room, name: 'Guest'});
+  assert.equal(pending.phase, 'pending');
+  assert.equal(pending.me.kind, 'external');
+  assert(!pending.board && !pending.seats);
+  await call('ready', {ready: true}, 'not_seated');
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0);
+  const wake = call('wait_turn');
+  await approve(pending.me.id);
+  assert.equal((await wake).phase, 'lobby');
+  assert.equal((await call('ready', {ready: true})).me.ready, true);
+
+  for (const name of ['One','Two']) {
+    const guest = await http('/' + room + '/join', null, {name});
+    await approve(guest.state.me.id);
+    await command(guest.token, {op: 'ready', ready: true});
+    web.push(guest.token);
+  }
+  await command(host.token, {op: 'start'});
+  const before = await call('state');
+  assert.equal(before.phase, 'playing');
+  await call('leave', {}, 'already_started');
+  await client.close();
+  await connect();
+  assert.deepEqual(await call('state'), before);
+  let moves = 0, windows = 0;
+  const read = async token => (await http('/' + room, token)).state;
+  for (; windows < 4000; windows++) {
+    const [external, ...players] = await Promise.all([call('state'), ...web.map(read)]);
+    if (external.phase === 'finished') {
+      const report = await call('result');
+      assert.deepEqual(report.final, players[0].final);
+      assert.deepEqual(report.final.rank.slice().sort(), [1,2,3,4]);
+      assert.equal(report.final.scores.reduce((a,b) => a+b), 100000);
+      break;
+    }
+    assert([external,...players].some(p => p.board.turn));
+    for (const [i, state] of [external,...players].entries()) {
+      const turn = state.board.turn;
+      if (!turn) continue;
+      // Exercise the protocol, without a strategy or a production autoplayer.
+      const action = turn.options.find(o => o.kind === 'pass' || (o.kind === 'discard' && o.drawn)) ?? turn.options[0];
+      const args = {turnId: turn.id, actionId: action.id, requestId: randomUUID()};
+      if (i === 0) {
+        if (!moves) {
+          assert.equal((await call('wait_turn')).board.turn.id, turn.id);
+          await call('act', {...args, actionId:'999'}, 'invalid_action');
+        }
+        assert.equal((await call('act', args)).status, 'accepted');
+        if (!moves) assert.equal((await call('act', args)).status, 'duplicate');
+        moves++;
+      } else {
+        assert.equal((await command(web[i-1], {op: 'act', ...args})).status, 'accepted');
+      }
+    }
+  }
+  assert(windows < 4000 && moves > 0);
+  t.diagnostic('decision windows ' + windows + ', external moves ' + moves);
+  await call('leave');
+  await call('state', {}, 'not_joined');
+  assert.deepEqual(readdirSync(dir), []);
+});

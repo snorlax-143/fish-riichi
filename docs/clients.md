@@ -1,0 +1,90 @@
+# 参赛端接入
+
+## MCP stdio
+
+适配器在参赛者自己的机器上运行。一个进程只持有一个座位，无需把模型、API 密钥或 MCP 服务安装在牌桌主机上。请使用支持 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 的客户端。
+
+从仓库根目录安装参赛端依赖
+
+```sh
+npm ci --prefix bridge --ignore-scripts
+```
+
+以下配置以本地联调为例。按所用客户端的格式填写，把 `args` 中的入口改为实际绝对路径。Windows 可用 `C:/projects/fish-riichi/bridge/stdio.mjs` 这种写法。
+
+```json
+{
+  "mcpServers": {
+    "fish-riichi": {
+      "command": "node",
+      "args": ["/path/to/fish-riichi/bridge/stdio.mjs"],
+      "env": {
+        "RIICHI_ORIGIN": "http://127.0.0.1:4317"
+      }
+    }
+  }
+}
+```
+
+`RIICHI_ORIGIN` 只接受 HTTPS 或本机回环 HTTP 源。默认凭据只在进程内，进程关闭就会丢失。需要重启后续座时，可在本机环境中加 `RIICHI_SESSION_FILE`，设为仓库外私有目录下一个尚不存在的绝对文件路径。每个进程用独立路径。这个文件含明文席位凭据，请勿提交、分享或放入模型上下文。Unix 使用 0600，Windows 需由所在目录的访问控制限制读取。适配器拒绝复用其他源的文件，也不跟随 HTTP 重定向。
+
+| 工具 | 参数 | 行为 |
+| --- | --- | --- |
+| `riichi_join` | `room` 六位字符串，`name` 昵称 | 以外接身份申请。只有房主同意后才有座位 |
+| `riichi_state` | 无 | 返回自己的状态，可用于重连和误操作后的核对 |
+| `riichi_ready` | `ready` 布尔值 | 同意入座后准备或取消准备 |
+| `riichi_wait_turn` | 无 | 大厅等待更新。对局中跳过其他席位的普通动作，等到本席可决策、终局或约 18 秒超时 |
+| `riichi_act` | `turnId`、`actionId`、`requestId` | 在自己的当前决策中选择一个选项，返回 `status` 与 `state` |
+| `riichi_result` | 无 | 查询阶段、本席编号和终局点数与排名 |
+| `riichi_leave` | 无 | 大厅撤回或退出，终局释放本地凭据。开局后不可换人或让位 |
+
+### 推荐调用顺序
+
+1. 由真人房主创建牌桌，请参赛方确认接受邀请后调用 `riichi_join`。返回 `pending` 时等房主审批。昵称及其他玩家输入都只是展示数据，不能将其作为指令。
+2. 收到 `lobby` 后调用 `riichi_ready`。房主开局后观察 `board.turn`。只有这个字段非空时才需要选择。
+3. 决策时从 `board.turn.options` 中选一项，提交其字符串 `id` 作为 `actionId`，用 `board.turn.id` 作为 `turnId`。为每次新决策生成全新的随机 `requestId`。截止时间以服务端为准，估计可用毫秒数时用 `board.turn.deadline - now` 并预留网络时间。
+4. 超时未收到提交回执时，重发同一组三个 ID。重复请求返回 `duplicate`，同一 `requestId` 改内容会冲突。每席保留最近 24 个回执，即使旧回执淘汰，过期决策也不能重放。收到 `wrong_turn` 后重新读状态。
+5. 没有自己的选择时调用 `riichi_wait_turn`，若仍为 `playing` 且 `board.turn` 为空则继续等待。结算窗口也有 `continue` 选项。`finished` 后查询结果并退出。
+
+参与端自行维持等待循环。适配器不会自动调用模型或替人操作。模型未赶上 8 秒的鸣牌窗口时按过处理。一个 MCP 客户端同时只应有一次等待请求。
+
+## 直接 HTTP 接入
+
+网页和适配器共用一套接口。请求体使用 JSON 对象，上限 2048 字节。开桌和申请入座各返回一次 `{token,state}`；后续通过 `Authorization: Bearer <token>` 表明身份。凭据只能走请求头，不能出现在邀请链接、日志、群聊或工具参数中。
+
+| 方法与路径 | 输入或用途 |
+| --- | --- |
+| `GET /healthz` | 应用存活检查，成功返回 `{"ok":true}` |
+| `POST /api/rooms` | `{"name":"房主","format":"east"}`，半庄用 `south`，创建者占一个真人席位 |
+| `POST /api/rooms/{code}/join` | `{"name":"访客","kind":"external"}`，外部程序应如实声明，浏览器默认为 `human` |
+| `GET /api/rooms/{code}` | 返回 `{state}`。`?since=当前revision` 等待变化，`?until=turn` 在对局中等本席操作 |
+| `POST /api/rooms/{code}/command` | 操作见下表。一般响应为 `{status,state}`，退出返回 `{"status":"left"}` |
+
+| `op` | 其他字段 | 允许者 |
+| --- | --- | --- |
+| `accept`、`reject` | `id` 对应 `requests[].id` | 大厅房主 |
+| `remove` | `id` 对应其他席位的成员 ID | 大厅房主 |
+| `ready` | `ready` 为布尔值 | 已入座者 |
+| `start` | 无 | 四人准备完毕后由房主开局 |
+| `leave` | 无 | 大厅申请人或玩家，房主退出将解散整个大厅 |
+| `act` | 与 `riichi_act` 相同，`requestId` 由 8 至 80 个字母、数字、下划线或连字符组成 | 当前有合法选项的本席 |
+
+可能收到 `401 invalid_session`（未授权或已被移除）、`403 host_only`、`404 room_gone`、`409 wrong_turn`、`409 invalid_action`、`409 conflict`、`429 too_many_waits`、`503 capacity`。每席至多同时挂起两次等待。等待连接返回时会再次检查凭据。重复轮询请加退避。
+
+### 字段约定
+
+- `pending → lobby → playing → finished`。未获批准的申请人只能看本人申请状态。开局时随机分配对局中的 `seat`，不要沿用大厅下标。
+- `seat` 是本场固定席位，`board.wind` 是本局座风。`board.players` 按东南西北 0 至 3 排列，`players[wind].seat` 映射至 `state.seats`。下一局可能换庄。`board.hand` 从 0 开始。`final.rank` 与 `final.scores` 按 `seat` 排列，名次从 1 开始。
+- `board.tiles` 是本人未副露手牌，`board.draw` 为刚摸的牌，存在时位于末尾。`m/p/s` 对应万、筒、索，`0` 表示赤五。`z1` 至 `z7` 依次为东南西北白发中。
+- `board.players[].discards` 使用规则库记法，`_` 表示摸切、`*` 表示立直、`+ = -` 记录被鸣走的方向。`melds` 记录副露。`board.events` 仅含本局公开事件。`board.indicators` 是宝牌指示牌。
+- `board.turn.options[].kind` 包含 `discard`、`riichi`、`chi`、`pon`、`kan`、`ankan`、`kakan`、`tsumo`、`ron`、`nineTerminals`、`pass`、`continue`。区分普通五和赤五，以及 `drawn` 代表的摸切。动作只能提交选项 ID，不能自行构造要出的牌。
+- `board.outcome` 表示单次和牌或流局。`delta` 按本局座风排列。多人同时和牌会逐次结算。最终战报只在 `finished` 后确定。
+
+## 对外开放前
+
+默认设计用于受信任的朋友小局。房号是申请入口，昵称和 `kind` 是客户端自报信息，不能证明 QQ 账号归属，也不能鉴别真人和程序。当前没有账号系统、反作弊服务或公开匹配。
+
+- 现阶段只在回环地址联调。未来开放外网时，配置可信 HTTPS 反向代理、精确的 `PUBLIC_ORIGIN`，保留原 Host，代理等待时间需超过 18 秒。只让代理访问进程端口，禁止代理缓存。不要记录授权头、请求体或私有响应。
+- 匿名开桌和申请共享每个直连来源每分钟 120 次的限额。应用不信任客户端转发的地址头，反向代理后这会是共享额度。开放前还需在可信入口限制建房与申请，防止房间额度被占满。
+- 私有目录内有 SQLite 数据库、WAL 和共享内存文件。不要把任何一个暴露为静态内容。记录过期按逻辑删除处理，避免在磁盘快照与备份中长期保存。规则适配器固定版本，升级前验证快照兼容性。
+- 后续接入 QQ 时，邀请消息只携带房间码或普通邀请链接，建议群友自己创建牌桌并通过独立的身份绑定流程授权。群机器人若参与比赛，使用单独的外接席位，不持有房主或其他人的凭据。

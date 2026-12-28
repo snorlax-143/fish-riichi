@@ -1,244 +1,80 @@
-<h1><a href="https://kobalab.net/majiang/"><img src="dist/img/logo.png" alt="電脳麻将" height=72></a></h1>
+# 大肥鱼雀室 · Fish Riichi
 
-HTML5 + JavaScript で動作する麻雀アプリ「電脳麻将」
+四人日式立直麻将友人场。房主开桌，把链接或六位房间码发给朋友，同意入座申请，四个人准备后开局。浏览器与受邀的外部程序共用同一套裁判。
 
-<img src="dist/img/game.png" alt="ゲーム画面" width=480>
+平台不提供电脑对手、自动补位、模型调用或牌效建议。可以四人全用浏览器，也可以让外部程序以参赛者身份申请空位。积分只用于本场排名。
 
-## デモ
-https://kobalab.net/majiang/
+## 在本机开一桌
 
-## ライセンス
-[MIT](https://github.com/kobalab/Majiang/blob/master/LICENSE)
+使用 Node.js 24.14 以上的 24.x 版本和 npm。在仓库根目录执行
 
-## 作者
-[Satoshi Kobayashi](https://github.com/kobalab)
+```sh
+npm ci --ignore-scripts
+npm start
+```
 
-## npm-scripts
-| コマンド        | 説明
-|:----------------|:-------------------------------------------
-| ``release``     | リリース用にビルドする。
-| ``build``       | デバッグ用にビルドする。
-| ``build:js``    | JavaScriptのみデバッグ用にビルドする。
-| ``build:css``   | CSSのみビルドする。
-| ``build:html``  | HTMLのみビルドする。
+打开 [本机雀室](http://127.0.0.1:4317/)。默认只有本机可以访问，邀请链接也指向本机。单机联调可以用四个独立的浏览器会话，每席保留自己的标签页。跨设备联机需要另行配置网络和 HTTPS。
 
-## サブパッケージ
-以下のサブパッケージを使って構成しています。
+1. 选「创建牌桌」，填昵称，选择东风或半庄。房主占一席，初始已准备。
+2. 点「复制邀请链接」或「复制房号」。房号只用于申请入座。房主核对昵称及外接标记后同意入座。
+3. 四席全部准备后，房主点「开始对局」。随机排座，按各自视角显示手牌、宝牌指示、牌河、副露和点数。
+4. 点牌选中，再点同一张或「打出」确认。先点「立直」可查看可宣言的牌。吃碰杠及和牌由服务端按规则提供可选项。
+5. 原标签页断线会自动重连，也可刷新。凭据在该标签页的会话存储中，关掉标签页或清除存储可能失去席位。房间码不能取回席位。
+6. 终局可复制战报。网页不会主动往群里发消息。
 
-### majiang-core
- - GitHub: https://github.com/kobalab/majiang-core
- - npm: @kobalab/majiang-core
+## 规则与时限
 
-手牌の操作、シャンテン数・和了点計算、局進行・卓情報の管理、思考ルーチンの雛形を含む基本クラス群です。
+| 项目 | 约定 |
+| --- | --- |
+| 牌局 | 四人东风或半庄，25,000 点起，三枚赤五，允许食断。连庄和延长按规则核心处理 |
+| 争牌 | 等待同一窗口内有资格的席位作答，再统一判定。和牌优先，其次碰或杠，再次吃。允许双响，三家和流局 |
+| 打牌 | 30 秒。超时优先摸切，鸣牌后没有摸牌时按固定顺序打出最后一个合法选项 |
+| 应答 | 8 秒。超时过牌，放过荣和可能振听。平台不会代选立直、和牌或鸣牌 |
+| 结算 | 各家确认或等待 18 秒继续。终局显示名次与原始点数 |
+| 过期 | 大厅最后一次管理或准备操作后 15 分钟，对局最后一次玩家操作后 90 分钟，终局后 30 分钟。服务器时钟继续计时 |
 
-### majiang-ai
- - GitHub: https://github.com/kobalab/majiang-ai
- - npm: @kobalab/majiang-ai
+## 运行方式
 
-麻雀AIとその 開発ツール です。
-AIは majiang-core のクラス Majiang.Player の具体的な実装になっています。
+- 单进程 Node.js 提供静态网页、HTTP 接口、长轮询和裁判。根目录唯一运行依赖是 [@kobalab/majiang-core 1.4.1](https://github.com/kobalab/majiang-core)。服务端没有浏览器、外部模型 SDK 或 MCP 常驻进程。
+- 通过 Node.js 内置 SQLite 和 WAL 落盘，默认目录为 `.data/`。单个数据目录只允许一个服务进程使用。启动时可续接有效的对局。重启后如某个操作窗口已经超时，首次读取仅推进该窗口。
+- 对局记录含未公开的牌山和手牌，按私有数据保护。API 每席只返回本席手牌和可选动作、公开牌面及必要结算信息。服务端存储随机席位凭据的摘要，终局从活动记录中去掉牌山与暗手，不提供完整牌谱下载。
+- `bridge/` 是选装的参赛端 [MCP stdio 适配器](docs/clients.md)。它只负责通信，由参赛方自己决定何时入座和怎样打牌。`tools/` 只用于验证。
+- 目前提供网页邀请及 HTTP/MCP 接口。QQ 账号绑定、群机器人发邀请、自动部署、公开站点、排位和观战均未启用。
 
-### majiang-ui
- - GitHub: https://github.com/kobalab/majiang-ui
- - npm: @kobalab/majiang-ui
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | 监听地址。非回环地址必须显式配置 `PUBLIC_ORIGIN` |
+| `PORT` | `4317` | 监听端口 |
+| `DATA_DIR` | `.data` | 私有数据目录 |
+| `ROOM_LIMIT` | `16` | 包括大厅、对局、保留中的终局在内的房间上限，取值 1 至 64 |
+| `PUBLIC_ORIGIN` | 空 | HTTPS 站点的精确源，不带路径和结尾斜杠。此项只校验 Host 和 Origin，服务本身仍提供 HTTP |
 
-手牌表示、盤面表示、牌譜再生 など画面表示やユーザとのインタラクションを実現するクラス群です。
+`npm start` 将 V8 老生代上限设为 192 MiB。该值不等于进程总内存上限。对小内存主机，先在相同环境跑下方的独立进程负载测试，预留系统和其他服务所需的内存。对外开放前请阅读[接口和运行边界](docs/clients.md#对外开放前)。
 
-### tenhou-url-log
- - GitHub: https://github.com/kobalab/tenhou-url-log
- - npm: @kobalab/tenhou-url-log
+## 验证
 
-電脳麻将の牌譜をネット麻雀 [天鳳](https://tenhou.net) の[JSON形式の牌譜](https://tenhou.net/6/)(各種AI解析の事実上の共通フォーマット)に変換する機能を提供します。
+```sh
+npm test
+npm run test:memory
+npm run test:soak
 
-## 関連パッケージ
-そのほかに以下の関連パッケージがあります。
+# 只在需要验证外部参赛端时安装
+npm ci --prefix bridge --ignore-scripts
+npm run test:bridge
 
-### majiang-server
- - GitHub: https://github.com/kobalab/majiang-server
- - npm: @kobalab/majiang-server
+# 四个独立浏览器上下文，需要本机已安装 Chrome 或 Chromium
+npm ci --prefix tools --ignore-scripts
+# 先把 CHROMIUM_PATH 设置为浏览器的可执行文件绝对路径
+npm run test:browser
+```
 
-WebSocketによる麻雀サーバーの実装です。
-電脳麻将のネット対戦は本サーバに接続して実現しています。
+- `test` 覆盖裁判、席位隔离、争牌、超时、重试、SQLite 重启和 HTTP 边界。
+- `test:memory` 在独立服务进程中开 16 桌，让 64 位本机客户端各观察 48 次进度，输出服务端峰值常驻内存和数据库大小。它不是云主机容量承诺。
+- `test:soak` 随机推进 64 场东风和半庄，反复序列化和恢复，校验出牌对应真实手牌、点数守恒与名次。
+- `test:bridge` 启动独立 stdio 客户端，与三个 HTTP 席位完成一场，验证中途重连和终局。
+- `test:browser` 验证开桌、邀请、准备、刷新、打牌同步和后半局的排版。可选设置 `SCREENSHOTS` 为本地输出目录。
+- [GitHub Actions](.github/workflows/checks.yml) 只运行检查，不发布构建产物、不部署、不需要云服务器凭据。
 
-### majiang-analog
- - GitHub: https://github.com/kobalab/majiang-analog
- - npm: @kobalab/majiang-analog
+## 上游与许可
 
-牌譜解析ツールです。
-電脳麻将形式の牌譜を解析する基底クラスを提供します。
-本クラスのサブクラスを作成し、解析のためのプログラムを書くことができます。
-
-### tenhou-log
- - GitHub: https://github.com/kobalab/tenhou-log
- - npm: @kobalab/tenhou-log
-
-ネット麻雀 [天鳳](https://tenhou.net) の牌譜を電脳麻将形式に変換します。
-本パッケージを利用することで天鳳の牌譜を解析したり、再生したりすることが可能になります。
-電脳麻将 牌譜ビューアの天鳳牌譜再生は本サーバに接続して実現しています。
-
-## 書籍
-
-<a href="https://www.amazon.co.jp/dp/4798067881"><img src="https://m.media-amazon.com/images/I/51DMflZaBNL._SL500_.jpg" title="対戦型麻雀ゲームAIのアルゴリズムと実装" height=240></a>
-
-電脳麻将のプログラムを解説した書籍を出版しました。
- - [対戦型麻雀ゲームAIのアルゴリズムと実装](https://www.amazon.co.jp/dp/4798067881)
-
-書籍ではサブパッケージの [majiang-core](#majiang-core) と [majiang-ai](#majiang-ai) を扱っています。
-
-## ブログ記事
-
-書籍出版以降(ver.2.0.0以降)の情報です(カッコ内は執筆時のバージョン)。
-
-- 思考ルーチン
-  - [打牌選択アルゴリズム(10) 〜 残り牌数の正規化](https://blog.kobalab.net/entry/2025/07/26/204059) (v2.5)
-  - [押し引きアルゴリズムの改善(4) 〜 押し引き閾値の再調整](https://blog.kobalab.net/entry/2025/07/27/221043) (v2.5)
-  - [牌の危険度計算アルゴリズム(5) 〜 危険度閾値の再調整](https://blog.kobalab.net/entry/2025/07/29/074139) (v2.5)
-- 表示処理
-  - [電脳麻将UI 〜 fade-in/out](https://blog.kobalab.net/entry/2026/03/11/072330) (v2.5)
-  - [電脳麻将UI 〜 scale](https://blog.kobalab.net/entry/2026/03/13/010553) (v2.5)
-  - [電脳麻将UI 〜 selector](https://blog.kobalab.net/entry/2026/03/15/090923) (v2.5)
-  - [電脳麻将UI 〜 flipInput](https://blog.kobalab.net/entry/2026/03/17/011103) (v2.5)
-  - [電脳麻将UI 〜 牌](https://blog.kobalab.net/entry/2026/03/19/071224) (v2.5)
-  - [電脳麻将UI 〜 音声](https://blog.kobalab.net/entry/2026/03/21/140015) (v2.5)
-  - [電脳麻将UI 〜 preload](https://blog.kobalab.net/entry/2026/03/23/200736) (v2.5)
-  - [電脳麻将UI 〜 面子](https://blog.kobalab.net/entry/2026/03/25/074704) (v2.5)
-  - [電脳麻将UI 〜 手牌](https://blog.kobalab.net/entry/2026/03/27/080729) (v2.5)
-  - [電脳麻将UI 〜 牌山と河](https://blog.kobalab.net/entry/2026/03/30/070404) (v2.5)
-  - [電脳麻将UI 〜 layout](https://blog.kobalab.net/entry/2026/04/01/200641) (v2.6)
-  - [電脳麻将UI 〜 盤面](https://blog.kobalab.net/entry/2026/04/06/083417) (v2.5)
-  - [電脳麻将UI 〜 設計思想](https://blog.kobalab.net/entry/2026/04/09/081902) (v2.5)
-  - [電脳麻将UI 〜 対局者(基盤)](https://blog.kobalab.net/entry/2026/04/13/001330) (v2.5)
-  - [電脳麻将UI 〜 対局者(対AI戦)](https://blog.kobalab.net/entry/2026/04/18/122703) (v2.5)
-  - [電脳麻将UI 〜 対局者(ネット対戦)](https://blog.kobalab.net/entry/2026/04/23/074307) (v2.5)
-  - [電脳麻将UI 〜 VoiceOver対応(0)](https://blog.kobalab.net/entry/2026/04/28/072506) (v2.5)
-- 牌譜エディタ
-  - [牌譜エディタの使い方](https://blog.kobalab.net/entry/2024/10/28/000539) (v2.4)
-  - [電脳麻将でNAGA解析用のデータを作成する](https://blog.kobalab.net/entry/2024/11/02/223910) (v2.4)
-- 麻雀サーバー
-  - [麻雀サーバーの使い方](https://blog.kobalab.net/entry/2024/02/15/081605) (v2.3)
-  - [Passportで外部認証を実現する](https://blog.kobalab.net/entry/2024/02/19/211526) (v2.3)
-  - [ネット対戦の持ち時間設定方法](https://blog.kobalab.net/entry/2024/02/17/120315) (v2.3)
-  - [麻雀ボットの実装](https://blog.kobalab.net/entry/2025/01/20/205434) (v2.4)
-  - [偽ラグの実装](https://blog.kobalab.net/entry/2025/01/26/194556) (v2.4)
-  - [さくらVPSで天鳳レベルのサービスは実現できるのか？](https://blog.kobalab.net/entry/2026/08/17/070346) (v2.5)
-  - [麻雀サーバーにMjaiボットを接続する](https://blog.kobalab.net/entry/2026/09/08/201530) (v2.5)
-  - [電脳麻将でMortalと対戦する](https://blog.kobalab.net/entry/2026/09/17/223000) (v2.5)
-- 点数計算ドリル
-  - [電脳麻将 ver.2.2.0 公開#点数計算ドリル](https://blog.kobalab.net/entry/2023/12/24/220847#%E7%82%B9%E6%95%B0%E8%A8%88%E7%AE%97%E3%83%89%E3%83%AA%E3%83%AB) (v2.2)
-  - [麻雀の点数計算方法(正式版・簡易版)](https://blog.kobalab.net/entry/2023/12/11/204103) (v2.2)
-- 牌譜解析・統計
-  - [天鳳鳳凰卓統計(2023年)](https://blog.kobalab.net/entry/2024/11/04/215201) (v2.4)
-  - [天鳳鳳凰卓の最高・最大・最長記録](https://blog.kobalab.net/entry/2024/11/27/034233) (v2.4)
-  - [リーチ宣言牌のスジは危険？](https://blog.kobalab.net/entry/2021/11/19/201332) (v2.0)
-  - [ソバテン・裏スジは危険？](https://blog.kobalab.net/entry/2021/11/21/121835) (v2.0)
-  - [ダブルリーチの好形率・和了率・平均打点は？](https://blog.kobalab.net/entry/2022/03/19/124607) (v2.0)
-  - [牌の危険度決定アルゴリズムを評価する](https://blog.kobalab.net/entry/2025/06/15/101229) (v2.4)
-  - [牌の危険度決定アルゴリズムを評価する(2)](https://blog.kobalab.net/entry/2025/07/05/033429) (v2.4)
-  - [「山読み」のアルゴリズムを評価する](https://blog.kobalab.net/entry/2025/06/26/224529) (v2.4)
-- シミュレーション
-  - [麻雀AIの作り方](https://blog.kobalab.net/entry/2025/02/20/010020) (v2.4)
-  - [鳴かない麻雀の成績への影響をシミュレーションする](https://blog.kobalab.net/entry/2025/02/28/203123) (v2.4)
-  - [リーチ禁止の影響をシミュレーションする](https://blog.kobalab.net/entry/2025/03/06/214245) (v2.4)
-  - [コンボ理論の有用性を検証する](https://blog.kobalab.net/entry/2025/05/30/224039) (v2.4)
-  - [ダマテンの効果をシミュレーションする](https://blog.kobalab.net/entry/2025/06/20/203242) (v2.4)
-- アルゴリズム・その他
-  - [バックトラックで麻雀の和了形一覧を求める](https://blog.kobalab.net/entry/2024/09/16/111847) (v2.3)
-  - [麻雀の「待ち」を出力するプログラム](https://blog.kobalab.net/entry/2022/05/01/181217) (v2.0)
-  - [麻雀アプリのデバッグに使える牌姿](https://blog.kobalab.net/entry/2022/04/17/174206) (v2.0)
-  - [RiichiLabに参戦しました](https://blog.kobalab.net/entry/2026/09/04/204258) (v2.5)
-
-## (旧)ブログ記事
-
-過去のブログ記事。
-内容はやや古いです。
-ver.2.0.0 のプログラムの情報は [書籍](#書籍) をご覧ください。
-カッコ内は執筆時のバージョンです。
-
-- プログラム構成
-  - [電脳麻将のプログラム構成(0) ～ 全体編](https://blog.kobalab.net/entry/2020/07/19/212824) (v1.4)
-  - [電脳麻将のプログラム構成(1) 〜 JavaScript編](https://blog.kobalab.net/entry/2020/07/24/234523) (v1.4)
-  - [電脳麻将のプログラム構成(2) 〜 HTML/CSS編](https://blog.kobalab.net/entry/2020/07/29/003536) (v1.4)
-- 手牌などのデータ構造
-  - [麻雀の手牌のJavascript表現](https://blog.kobalab.net/entry/20151211/1449838875) (v0.2)
-  - [麻雀の手牌の文字列表現](https://blog.kobalab.net/entry/20151218/1450441130) (v0.2)
-  - [牌山と河のデータ構造](https://blog.kobalab.net/entry/2020/09/23/201841) (v1.4)
-  - [電脳麻将の牌譜形式](https://blog.kobalab.net/entry/20151228/1451228689) (v0.3)
-- シャンテン数計算
-  - [向聴数を求めるプログラム(七対子・国士無双編)](https://blog.kobalab.net/entry/20151215/1450112281) (v0.2)
-  - [向聴数を求めるプログラム(一般手編(再))](https://blog.kobalab.net/entry/20151216/1450191666) (v0.2)
-  - [向聴数を求めるプログラム(一般手編(再々))](https://blog.kobalab.net/entry/20151217/1450357254) (v0.2)
-  - [向聴数を求めるプログラム(修正版)](https://blog.kobalab.net/entry/20170917/1505601161) (v0.9)
-- 和了点計算
-  - [麻雀の和了点を計算するプログラム](https://blog.kobalab.net/entry/20151221/1450624780) (v0.3)
-  - [麻雀の和了点の計算 ～ 状況役と懸賞役の一覧を作る](https://blog.kobalab.net/entry/20151222/1450710990) (v0.3)
-  - [和了形を求めるプログラム(特殊形)](https://blog.kobalab.net/entry/20151223/1450796906) (v0.3)
-  - [和了形を求めるプログラム(一般形)](https://blog.kobalab.net/entry/20151224/1450883400) (v0.3)
-  - [麻雀の符を求めるプログラム](https://blog.kobalab.net/entry/20151225/1450970516) (v0.3)
-  - [麻雀の役を判定するプログラム(再)](https://blog.kobalab.net/entry/20151226/1451057134) (v0.3)
-  - [麻雀の和了点を計算するプログラム(最終回)](https://blog.kobalab.net/entry/20151227/1451142872) (v0.3)
-- ゲーム進行
-  - [麻雀の局進行のプログラム方式](https://blog.kobalab.net/entry/20151229/1451315733) (v0.3)
-  - [麻雀の局進行のプログラム実装](https://blog.kobalab.net/entry/20151230/1451403553) (v0.3)
-  - [麻雀の局進行の状態遷移](https://blog.kobalab.net/entry/20151231/1451487890) (v0.3)
-  - [麻雀ルールのカスタマイズ(0) ～ ルール一覧](https://blog.kobalab.net/entry/2021/05/01/091041) (v2.0)
-  - [麻雀ルールのカスタマイズ(1) ～ 終局判断とポイント計算](https://blog.kobalab.net/entry/2021/05/05/165116) (v2.0)
-  - [麻雀ルールのカスタマイズ(2) ～ 流局処理と連荘判断](https://blog.kobalab.net/entry/2021/05/11/070443) (v2.0)
-  - [麻雀ルールのカスタマイズ(3) ～ 赤牌とドラ](https://blog.kobalab.net/entry/2021/12/13/213403) (v2.0)
-  - [麻雀ルールのカスタマイズ(4) ～ 和了役と点計算](https://blog.kobalab.net/entry/2021/12/15/064735) (v2.0)
-  - [麻雀ルールのカスタマイズ(5) ～ 打牌制約](https://blog.kobalab.net/entry/2021/12/17/013546) (v2.0)
-- 思考ルーチン
-  - [麻雀AIのプログラム構造](https://blog.kobalab.net/entry/20160102/1451703115) (v0.4)
-  - [麻雀の打牌選択アルゴリズム(1)](https://blog.kobalab.net/entry/20160103/1451781343) (v0.4)
-  - [麻雀の打牌選択アルゴリズム(2)](https://blog.kobalab.net/entry/20160104/1451907283) (v0.4)
-  - [麻雀の打牌選択アルゴリズム(3)](https://blog.kobalab.net/entry/20160105/1451998413) (v0.4)
-  - [ベタオリのアルゴリズム](https://blog.kobalab.net/entry/20161204/1480808089) (v0.5)
-  - [麻雀の副露判断アルゴリズム(1)](https://blog.kobalab.net/entry/20161212/1481471543) (v0.6)
-  - [麻雀の副露判断アルゴリズム(2)](https://blog.kobalab.net/entry/20161213/1481557260) (v0.6)
-  - [麻雀の副露判断アルゴリズム(3)](https://blog.kobalab.net/entry/20161214/1481644278) (v0.6)
-  - [麻雀の副露判断アルゴリズム(4)](https://blog.kobalab.net/entry/20161215/1481809226) (v0.6)
-  - [麻雀の打牌選択アルゴリズム(4)](https://blog.kobalab.net/entry/20170731/1501502063) (v0.9)
-  - [麻雀の打牌選択アルゴリズム(5)](https://blog.kobalab.net/entry/20170802/1501673312) (v0.9)
-  - [麻雀の打牌選択アルゴリズム(6)](https://blog.kobalab.net/entry/20170806/1502026197) (v0.9)
-  - [麻雀の打牌選択アルゴリズム(7)](https://blog.kobalab.net/entry/20170813/1502605785) (v0.9)
-  - [麻雀の打牌選択アルゴリズム(8)](https://blog.kobalab.net/entry/20170819/1503150574) (v0.9)
-  - [麻雀の副露判断アルゴリズム(5)](https://blog.kobalab.net/entry/20170822/1503401216) (v0.9)
-  - [麻雀の打牌選択アルゴリズム(9)](https://blog.kobalab.net/entry/20170826/1503705167) (v0.9)
-  - [押し引き表の牌姿は評価値何点？](https://blog.kobalab.net/entry/2020/12/09/002002) (v1.5)
-  - [押し引きアルゴリズムの改善(1)](https://blog.kobalab.net/entry/2020/12/21/202933) (v1.5)
-  - [押し引きアルゴリズムの改善(2)](https://blog.kobalab.net/entry/2020/12/25/205627) (v1.5)
-  - [押し引きアルゴリズムの改善(3)](https://blog.kobalab.net/entry/2021/01/02/163535) (v1.5)
-  - [天鳳鳳凰卓の牌の危険度表](https://blog.kobalab.net/entry/2021/01/16/130716) (v1.6)
-  - [牌の危険度計算アルゴリズム(1)](https://blog.kobalab.net/entry/2021/01/22/204805) (v1.6)
-  - [牌の危険度計算アルゴリズム(2)](https://blog.kobalab.net/entry/2021/10/28/232300) (v1.6)
-  - [牌の危険度計算アルゴリズム(3)](https://blog.kobalab.net/entry/2021/11/15/080258) (v1.6)
-  - [牌の危険度計算アルゴリズム(4)](https://blog.kobalab.net/entry/2021/11/22/071442) (v1.6)
-- 表示処理
-  - [電脳麻将におけるMVCの実装](https://blog.kobalab.net/entry/2021/03/25/205151) (v1.5)
-  - [麻雀の手牌を表示するプログラム](https://blog.kobalab.net/entry/2020/08/14/234729) (v1.4)
-- その他
-  - [電脳麻将のプログラム中の中国語一覧](https://blog.kobalab.net/entry/20170722/1500688645) (v0.8)
-  - [天鳳の牌譜形式を解析する(1)](https://blog.kobalab.net/entry/20170225/1488036549) (v0.8)
-  - [天鳳の牌譜形式を解析する(2)](https://blog.kobalab.net/entry/20170228/1488294993) (v0.8)
-  - [天鳳の牌譜形式を解析する(3)](https://blog.kobalab.net/entry/20170312/1489315432) (v0.8)
-  - [天鳳の牌譜形式を解析する(4)](https://blog.kobalab.net/entry/20170720/1500479235) (v0.8)
-  - [天鳳統計(1) 〜 基礎情報と和了役・流局理由](https://blog.kobalab.net/entry/20180113/1515776231) (v0.9)
-  - [天鳳統計(2) 〜 巡目ごとの向聴数・立直率・和了率](https://blog.kobalab.net/entry/20180118/1516202840) (v0.9)
-  - [天鳳統計(3) 〜 局終了時の牌の分布](https://blog.kobalab.net/entry/20180119/1516290844) (v0.9)
-  - [天鳳統計(4) 〜 待ち牌の分布](https://blog.kobalab.net/entry/20180120/1516417938) (v0.9)
-  - [天鳳統計(5) 〜 巡目ごとの副露数・副露時向聴数](https://blog.kobalab.net/entry/20180203/1517667551) (v0.9)
-  - [何切る検討(0) 〜 打牌選択アルゴリズム](https://blog.kobalab.net/entry/2019/06/09/130640) (v1.1)
-  - [何切る検討(1) ～ 好牌先打？](https://blog.kobalab.net/entry/2019/09/24/211843) (v1.3)
-  - [何切る検討(2) ～ チートイとの天秤](https://blog.kobalab.net/entry/2019/10/03/120150) (v1.3)
-  - [何切る検討(3) ～ 手変わりの考慮](https://blog.kobalab.net/entry/2019/10/05/122646) (v1.3)
-  - [何切る検討(4) ～ 嵌八で待て！](https://blog.kobalab.net/entry/2019/10/06/082947) (v1.3)
-  - [何切る検討(5) ～ 鳴きの評価](https://blog.kobalab.net/entry/2019/10/07/001354) (v1.3)
-  - [何切る検討(6) ～ 良形聴牌？](https://blog.kobalab.net/entry/2019/10/08/001841) (v1.3)
-  - [何切る検討(7) ～ 片アガリはダメ？](https://blog.kobalab.net/entry/2019/10/10/232937) (v1.3)
-  - [牌画入力ツール](https://blog.kobalab.net/entry/20161218/1482078427) (v0.7)
-  - [電脳麻将で天鳳の牌譜を検討する](https://blog.kobalab.net/entry/2020/07/08/080228) (v1.4)
-  - [デュプリケート麻雀の実装](https://blog.kobalab.net/entry/2020/12/19/075529) (v1.5)
-
-## 謝辞
-ゲームで使用している牌画像は [麻雀の画像・素材](http://www.civillink.net/fsozai/majan.html)、
-音声は [天鳳用オリジナルSE: アンコロキングblog](http://ancoro.way-nifty.com/blog/se.html)
-のものを使用させていただいてます。
+本仓库 fork 自 [kobalab/Majiang](https://github.com/kobalab/Majiang/tree/bc4fc6a14b340daa811a8c2079aaed4ae4cc5ce5) 的 v2.5.4 基线。`main` 使用独立的中文界面、服务端裁判适配层和外部参赛协议，移除了上游单机应用、内置对手、牌效分析器和预构建资源。上游历史、[变更记录](ChangeLog.md)和 [MIT 许可](LICENSE)保留。第三方依赖各遵循其原有许可证。
