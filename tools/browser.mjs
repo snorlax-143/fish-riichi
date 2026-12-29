@@ -184,6 +184,14 @@ try {
       await p.setViewportSize(size);
       await checkLayout(p);
       if(p===a)await shot(p,'duel-'+size.width);
+      if (p===a && size.width===390) {
+        const visible=await p.locator('.river.top .tile').count();
+        await p.locator('.chair.top .inspectSeat').click();
+        assert.equal(await p.locator('.inspected .tile').count(),visible);
+        assert(await p.locator('#inspection').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+        await shot(p,'duel-inspected');
+        await p.locator('#inspection button').click();
+      }
     }
   }
   assert.deepEqual(errors,[]);

@@ -131,6 +131,21 @@ try {
   for (const [width,height] of sizes) {
     await resize(width,height);
     await checkLayout(page);
+    if(width===390){
+      await page.locator('.river.bottom .latest').click();
+      const modal=page.locator('#inspection[open]');
+      assert.equal(await modal.locator('.inspected .tile').count(),13);
+      assert.equal(await modal.locator('.called').count(),1);
+      assert.equal(await modal.locator('.sideways.latest').count(),1);
+      const enlarged=await modal.locator('.inspected .tile').first().boundingBox();
+      assert(enlarged.width>=40);
+      await shot('inspected-390');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>!document.querySelector('#inspection .tile'));
+      await page.locator('.chair.rightSeat .inspectSeat').click();
+      assert.equal(await modal.locator('.openSets .tile').count(),3);
+      await modal.locator('button').click();
+    }
     if([390,844,1320,1920].includes(width)) await shot('riichi-'+width);
   }
   for(let i=0;i<4;i++) await op('next');
@@ -225,9 +240,15 @@ try {
   });
   await page.evaluate(()=>sessionStorage.setItem('fish-riichi-seat-v1/riichi',
     JSON.stringify({room:'135790',token:'a'.repeat(43)})));
+  await page.clock.install({time:new Date(state.now)});
   await page.goto(base);
   await page.waitForSelector('#controls');
   assert.equal(await page.locator('#controls button').count(),5);
+  await page.locator('.chair.top .inspectSeat').click();
+  assert.equal(await page.locator('#inspection[open] .clock').count(),1);
+  await page.clock.fastForward(5000);
+  assert.equal(await page.locator('#inspection[open]').count(),0);
+  assert.equal(await page.locator('#controls .clock.urgent').count(),1);
   for(const [width,height] of [[320,568],[350,700],[430,860],[600,800],[660,980]]){
     await resize(width,height);
     await checkLayout(page);

@@ -156,6 +156,27 @@ function river(tiles, latest, columns) {
   return rows;
 }
 
+// Enlarge only the public row the player touched. The inspector never sees
+// hands or legal moves and doesn't keep a second copy after it closes.
+const inspection=el('inspection');
+inspection.onclose=()=>{if(!inspection.open) inspection.replaceChildren();};
+function inspectRiver(who,p,latest,duel) {
+  if (el('controls')?.querySelector('.urgent')) return toast('本轮操作时间即将结束，请先完成选择。');
+  inspection.innerHTML=`<div class="inspectionHead">
+    ${portrait(p.seat)}<div><h2 id="riverTitle">${winds[p.wind]}家牌河 · ${p.discards.length} 张</h2>
+    <p>${identity(who)}　${num(p.score)} 点</p></div>
+    <form method="dialog"><button class="square" aria-label="关闭牌河">${icon('close')}</button></form>
+    </div>
+    <div class="inspected${duel?' paired':''}">
+      ${river(p.discards,latest,duel?7:6)||'<p>还没有弃牌</p>'}
+    </div>
+    ${p.melds.length?`<div class="openSets">副露 ${p.melds.map(meld).join('')}</div>`:''}
+    <p class="legend">横置为立直宣言，划线的牌已被鸣走。</p>
+    ${el('controls')?.querySelector('.clock')?'<p class="reviewTime">对局仍在计时　<b class="clock"></b></p>':''}`;
+  tick();
+  inspection.showModal();
+}
+
 function resultPanel(s) {
   const b=s.board, r=b.outcome, draw=r.type==='draw';
   const title=draw?translate(r.reason):tags[r.type];
@@ -233,7 +254,8 @@ function play(s) {
       + '<i></i>'.repeat(13 - 3*p.melds.length) + '</div>';
     return `${backs}<div data-wind="${p.wind}" class="chair ${dir} ${p.wind===b.activeWind?'active':''}">
       ${portrait(p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${identity(who)}</div>
-      <strong>${num(p.score)}</strong>${p.riichi?' <small class="stick">立直</small>':''}</div></div>
+      <strong>${num(p.score)}</strong>${p.riichi?' <small class="stick">立直</small>':''}</div>
+      ${b.outcome?'':`<button type="button" class="inspectSeat" aria-haspopup="dialog" title="放大牌河" aria-label="查看${winds[p.wind]}家${escape(who.name)}的牌河"></button>`}</div>
       <div class="river ${dir}${density}" data-wind="${p.wind}">${river(p.discards,lastDiscard,duel?14:6)}</div>
       <div class="melds ${dir}">${p.melds.map(meld).join('')}</div>`;
   }).join('');
@@ -253,8 +275,17 @@ function play(s) {
 }
 
 function displayTable(snapshot, previous) {
+  if (inspection.open) inspection.close();
   const origin=throwOrigin(snapshot,previous);
   screen.innerHTML=play(snapshot);
+  const {seats,size,board:{players,events,outcome}}=snapshot;
+  if (!outcome) screen.querySelector('.felt').onclick=event=>{
+    const target=event.target.closest('.inspectSeat,.river .tile');
+    if (!target) return;
+    const player=players[Number(target.closest('[data-wind]').dataset.wind)];
+    const last=events.at(-1);
+    inspectRiver(seats[player.seat],player,last?.kind==='discard'&&last.wind===player.wind,size===2);
+  };
   showTable(screen.firstElementChild,snapshot,previous,origin);
 }
 
@@ -285,6 +316,7 @@ function render(previous) {
       displayTable(state,previous);
   }
   else {
+    if (inspection.open) inspection.close();
     leaveTable();
     screen.innerHTML=state.phase==='finished'?finished(state):lobby(state);
   }
@@ -294,6 +326,7 @@ function tick() {
   const turn=state?.board?.turn;
   if (!turn) return;
   const sec=Math.max(0,Math.ceil((turn.deadline-Date.now()-offset)/1000));
+  if (sec<=4 && inspection.open) inspection.close();
   document.querySelectorAll('.clock').forEach(e=>{
     if (e.textContent===sec+' 秒') return;
     e.textContent=sec+' 秒';
@@ -338,6 +371,7 @@ async function api(path, body, token, signal) {
 }
 
 function reset() {
+  if (inspection.open) inspection.close();
   poll?.abort();
   poll=null;
   session=null;
