@@ -11,3 +11,8 @@ playwright-report/
 test-results/
 .DS_Store
 *.local.json
+android/out/
+*.apk
+*.jks
+*.keystore
+*.p12

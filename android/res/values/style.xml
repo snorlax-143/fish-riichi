@@ -1,0 +1,10 @@
+<resources>
+    <color name="felt">#092B30</color>
+    <style name="Room" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/felt</item>
+        <item name="android:statusBarColor">@color/felt</item>
+        <item name="android:navigationBarColor">@color/felt</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

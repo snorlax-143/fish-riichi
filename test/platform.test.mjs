@@ -50,7 +50,7 @@ test('no automatic players, host approval required, four distinct ready seats',t
   p.command(code,host.token,{op:'accept',id:g.state.me.id});
   assert.throws(()=>p.command(code,host.token,{op:'start'}),/need_four_ready/);
   sit(p,host,'甲'); sit(p,host,'乙');
-  assert.throws(()=>p.join(code,{name:'第五人'}),/full/);
+  assert.throws(()=>p.join(code,{name:'第五人',kind:'external'}),/full/);
   assert.throws(()=>p.command(code,host.token,{op:'start'}),/need_four_ready/);
   p.command(code,g.token,{op:'ready',ready:true});
   assert.equal(p.command(code,host.token,{op:'start'}).state.phase,'playing');

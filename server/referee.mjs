@@ -3,7 +3,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import M from '@kobalab/majiang-core';
 
-const seatNumbers = [0, 1, 2, 3];
 const reactionMs = 8000;
 const moveMs = 30000;
 const nextMs = 18000;
@@ -74,7 +73,7 @@ function makeOptions(game, wind) {
     if (phase === 'dapai') {
       for (const meld of game.get_gang_mianzi(wind) ?? []) offer('kan', {fulou: meld}, {meld});
       for (const meld of game.get_peng_mianzi(wind) ?? []) offer('pon', {fulou: meld}, {meld});
-      if (wind === (game.model.lunban + 1) % 4) {
+      if (wind === (game.model.lunban + 1) % game.model.player_id.length) {
         for (const meld of game.get_chi_mianzi(wind) ?? []) offer('chi', {fulou: meld}, {meld});
       }
     }
@@ -120,8 +119,9 @@ export class Referee extends M.Game {
   // Reconstitute only the trusted server-side SQLite record. No request body
   // is ever deserialized as an engine. Result windows survive restarts too.
   static restore(snapshot) {
-    if (snapshot.schema !== '1.4.1/1') throw Error('unsupported engine snapshot');
-    const game = Object.assign(new Referee(), snapshot);
+    const game = new this();
+    if (snapshot.schema !== game.schema) throw Error('unsupported engine snapshot');
+    Object.assign(game, snapshot);
     const model = game.model;
     Object.setPrototypeOf(model.shan, M.Shan.prototype);
     for (const hand of model.shoupai) Object.setPrototypeOf(hand, M.Shoupai.prototype);
@@ -149,8 +149,8 @@ export class Referee extends M.Game {
   notify_players() {} // Indicators already appear in the public board.
   call_players(type, messages) {
     this._status = type;
-    this._reply = [{}, {}, {}, {}];
-    this.pending = [null, null, null, null];
+    this._reply = this.model.player_id.map(() => ({}));
+    this.pending = this.model.player_id.map(() => null);
     this.outcome = type === 'hule' || type === 'pingju'
       ? settlement(type, messages[0][type]) : null;
     if (type === 'jieju') {
@@ -158,7 +158,7 @@ export class Referee extends M.Game {
       this.final = {rank, scores: defen};
       return;
     }
-    for (const wind of seatNumbers) {
+    for (const wind of this.model.player_id.keys()) {
       const options = makeOptions(this, wind);
       if (!options.length) continue;
       const seat = this.model.player_id[wind];
@@ -191,7 +191,7 @@ export class Referee extends M.Game {
 
   expire(now) {
     if (this.final || now < this.deadline) return false;
-    for (const seat of seatNumbers) {
+    for (const seat of this.pending.keys()) {
       const turn = this.pending[seat];
       if (turn) this._reply[seat] = timeoutChoice(turn.options).reply;
       this.pending[seat] = null;

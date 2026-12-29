@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Referee } from './referee.mjs';
+import { Duel } from './duel.mjs';
+import { Invitations, prioritySeat, releaseFish, fishName } from './invites.mjs';
 
 export class Problem extends Error {
   constructor(code, status = 400) {
@@ -25,8 +27,8 @@ function member({name, kind = 'human'}, token) {
   return {id: randomUUID(), key: digest(token), name, kind, ready: false, receipts: []};
 }
 
-function summary({id, name, kind, ready}) {
-  return {id, name, kind, ready};
+function summary({id, name, kind, ready, fish}) {
+  return {id, name, kind, ready, ...(fish && {fish:true})};
 }
 
 function identify(room, token) {
@@ -41,7 +43,7 @@ function identify(room, token) {
 // Each mutation starts with a new snapshot, so a failed write can't advance
 // a room in memory. Long polls never hold database transactions.
 export class Platform {
-  constructor({filename = ':memory:', limit = 16, clock = Date.now, changed = () => {}} = {}) {
+  constructor({filename = ':memory:', limit = 16, clock = Date.now, changed = () => {}, fishKey} = {}) {
     check(Number.isInteger(limit) && limit >= 1 && limit <= 64, 'invalid_capacity');
     this.clock = clock;
     this.limit = limit;
@@ -56,6 +58,7 @@ export class Platform {
     this.remove = db.prepare('DELETE FROM rooms WHERE code = ?');
     this.count = db.prepare('SELECT count(*) AS n FROM rooms');
     this.write = db.prepare('INSERT INTO rooms VALUES (?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET next=excluded.next, expires=excluded.expires, body=excluded.body');
+    this.fish = new Invitations(this,fishKey,check,member);
   }
 
   close() { this.db.close(); }
@@ -67,9 +70,10 @@ export class Platform {
       room.phase = 'finished';
       room.expires = this.clock() + idle.finished;
       delete room.game;
+      delete room.fish;
     }
     if (visible) room.revision++;
-    this.write.run(room.code, room.game?.deadline ?? null, room.expires, JSON.stringify(room));
+    this.write.run(room.code, room.game?.deadline ?? room.fish?.until ?? null, room.expires, JSON.stringify(room));
     if (visible) this.changed(room.code);
   }
 
@@ -83,8 +87,13 @@ export class Platform {
       throw new Problem('room_gone', 404);
     }
     const room = JSON.parse(row.body);
+    room.size ??= 4; // persisted rooms from before the duel mode
+    if (room.phase === 'lobby' && room.fish?.until <= now) {
+      releaseFish(room);
+      this.persist(room);
+    }
     if (room.game) {
-      room.game = Referee.restore(room.game);
+      room.game = (room.size === 2 ? Duel : Referee).restore(room.game);
       // At most one expired window, even after a prolonged restart.
       if (room.game.expire(now)) this.persist(room);
     }
@@ -101,7 +110,8 @@ export class Platform {
     }
   }
 
-  create({name, format = 'east'}) {
+  create({name, format = 'east', size = 4}) {
+    check(size === 2 || size === 4, 'invalid_size');
     check(format === 'east' || format === 'south', 'invalid_format');
     this.tick();
     check(this.count.get().n < this.limit, 'capacity', 503);
@@ -109,9 +119,10 @@ export class Platform {
     do { code = String(randomInt(100000, 1000000)); } while (this.readRow.get(code));
     const token = randomBytes(32).toString('base64url');
     const owner = member({name}, token);
+    check(!this.fish.key || owner.name !== fishName, 'reserved_name');
     owner.ready = true;
     const room = {
-      code, format, owner: owner.id, phase: 'lobby', revision: 0,
+      code, format, size, owner: owner.id, phase: 'lobby', revision: 0,
       seats: [owner], requests: [], expires: this.clock() + idle.lobby,
     };
     this.persist(room);
@@ -121,10 +132,11 @@ export class Platform {
   join(code, input) {
     const room = this.load(code);
     check(room.phase === 'lobby', 'already_started', 409);
-    check(room.seats.length < 4, 'full', 409);
     check(room.requests.length < 8, 'waiting_full', 409);
     const token = randomBytes(32).toString('base64url');
     const person = member(input, token);
+    check(!this.fish.key || person.name !== fishName, 'reserved_name');
+    check(room.seats.length < room.size || person.kind === 'human' && prioritySeat(room), 'full',409);
     check(!room.seats.concat(room.requests).some(p => p.name === person.name), 'name_taken', 409);
     room.requests.push(person);
     this.persist(room);
@@ -134,12 +146,17 @@ export class Platform {
   view(room, person) {
     const seat = room.seats.indexOf(person);
     const base = {
-      code: room.code, format: room.format, revision: room.revision, now: this.clock(),
+      code: room.code, format: room.format, size:room.size, revision: room.revision, now: this.clock(),
       expires: room.expires, me: summary(person), phase: room.phase,
     };
     if (seat < 0) return {...base, phase: 'pending'};
     const state = {...base, seat, seats: room.seats.map(summary), host: room.owner === person.id};
-    if (room.phase === 'lobby' && state.host) state.requests = room.requests.map(summary);
+    if (room.phase === 'lobby' && state.host) {
+      state.requests = room.requests.map(summary);
+      if (this.fish.key) state.fish = room.seats.some(p=>p.fish) ? 'seated'
+        : room.requests.some(p=>p.fish) ? 'pending' : room.fish ? 'inviting' : 'available';
+      if (room.seats.length === room.size) state.prioritySeat = prioritySeat(room)?.id ?? null;
+    }
     if (room.game) state.board = room.game.view(seat);
     if (room.final) state.final = room.final;
     return state;
@@ -183,6 +200,7 @@ export class Platform {
     if (body.op === 'leave') {
       if (host) this.remove.run(code);
       else {
+        if (person.fish) releaseFish(room);
         room.requests = room.requests.filter(p => p !== person);
         room.seats = room.seats.filter(p => p !== person);
         this.persist(room);
@@ -197,32 +215,52 @@ export class Platform {
     } else {
       check(host, 'host_only', 403);
       switch (body.op) {
+        case 'inviteFish':
+          this.fish.request(room,'web');
+          return {status:'ok', state:this.view(room,person)};
+        case 'cancelFish':
+          check(room.fish && !room.seats.some(p=>p.fish), 'no_request',409);
+          releaseFish(room);
+          break;
         case 'accept':
         case 'reject': {
           const i = room.requests.findIndex(p => p.id === body.id);
           check(i >= 0, 'no_request', 409);
           const [guest] = room.requests.splice(i, 1);
           if (body.op === 'accept') {
-            check(room.seats.length < 4, 'full', 409);
-            room.seats.push(guest);
-          }
+            if (room.seats.length === room.size) {
+              const outgoing = prioritySeat(room);
+              check(guest.kind === 'human' && outgoing, 'full',409);
+              // A request alone never evicts an occupant. Confirm the exact
+              // seat shown to the host so a stale click cannot evict another.
+              check(outgoing.id === body.replaceId, 'confirm_replacement',409);
+              room.seats[room.seats.indexOf(outgoing)] = guest;
+              if (outgoing.fish) delete room.fish;
+            } else {
+              check(!body.replaceId, 'confirm_replacement',409);
+              room.seats.push(guest);
+            }
+            if (room.seats.length === room.size && !room.seats.some(p=>p.fish)) releaseFish(room);
+          } else if (guest.fish) releaseFish(room);
           break;
         }
         case 'remove': {
           const i = room.seats.findIndex(p => p.id === body.id);
           check(i > 0, 'invalid_target');
-          room.seats.splice(i, 1);
+          if (room.seats.splice(i,1)[0].fish) delete room.fish;
           break;
         }
         case 'start': {
-          check(room.seats.length === 4 && room.seats.every(p => p.ready), 'need_four_ready', 409);
-          for (let i = 3; i > 0; i--) {
+          check(room.seats.length === room.size && room.seats.every(p => p.ready),
+            room.size === 2 ? 'need_two_ready' : 'need_four_ready',409);
+          check(!prioritySeat(room) || !room.requests.some(p=>p.kind==='human'), 'review_humans',409);
+          for (let i = room.size - 1; i > 0; i--) {
             const j = randomInt(i + 1);
             [room.seats[i], room.seats[j]] = [room.seats[j], room.seats[i]];
           }
           room.requests = [];
           room.phase = 'playing';
-          room.game = Referee.start(room.format, now);
+          room.game = (room.size === 2 ? Duel : Referee).start(room.format, now);
           break;
         }
         default: throw new Problem('invalid_request');

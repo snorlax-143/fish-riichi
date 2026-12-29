@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Invite-only riichi table for four human or external players",
+  "description": "Invite-only riichi table for two or four human or external players",
   "license": "MIT",
   "repository": "github:snorlax-143/fish-riichi",
   "engines": {

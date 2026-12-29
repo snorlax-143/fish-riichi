@@ -103,7 +103,7 @@ function lobbyLimit(trustProxy, clock) {
 }
 
 export function createTableServer({
-  filename, limit = 16, origin, clock = Date.now, pollMs = 18000, basePath = '/', trustProxy = false,
+  filename, limit = 16, origin, clock = Date.now, pollMs = 18000, basePath = '/', trustProxy = false, fishKey,
 } = {}) {
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(basePath)) throw Error('Invalid BASE_PATH');
   const prefix = basePath.slice(0,-1);
@@ -120,7 +120,7 @@ export function createTableServer({
       for (const waiter of [...(waiters.get(code) ?? [])]) waiter.finish(true);
     });
   }
-  const table = new Platform({filename, limit, clock, changed});
+  const table = new Platform({filename, limit, clock, changed, fishKey});
   const assets = new Map(Object.entries(staticTypes).map(([path, type]) =>
     [path, {type, data: readFileSync(new URL(path === '/' ? 'index.html' : path.slice(1), root))}]));
 
@@ -178,6 +178,11 @@ export function createTableServer({
     }
     if (get && path === '/healthz') return respond(res, 200, {ok: true});
     if (!get && req.method !== 'POST') throw new Problem('method', 405);
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+    if (path === '/api/fish' && !get) {
+      table.fish.verify(token);
+      return respond(res,200,table.fish.handle(await json(req)));
+    }
     if (!get && path === '/api/rooms') {
       const body = await json(req);
       const record = allow(req, true);
@@ -192,7 +197,6 @@ export function createTableServer({
       allow(req, false);
       return respond(res, 201, table.join(code, await json(req)));
     }
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token) throw new Problem('invalid_session', 401);
     if (get && !suffix) {
       const state = table.state(code, token);

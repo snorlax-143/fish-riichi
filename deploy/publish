@@ -31,6 +31,7 @@ UNIT = 'fish-riichi.service'
 FILES = {
     'package.json', 'package-lock.json', 'LICENSE',
     'server/main.mjs', 'server/referee.mjs', 'server/http.mjs', 'server/platform.mjs',
+    'server/duel.mjs', 'server/invites.mjs',
     'web/index.html', 'web/app.mjs', 'web/tiles.mjs', 'web/table.css', 'web/fish.svg',
 }
 CORE = '@kobalab/majiang-core'

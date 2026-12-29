@@ -15,6 +15,35 @@
 5. 如有未过期的进行中牌局，发布会中止并保留旧实例，空闲后可重新运行。版本先放到 `/opt/fish-riichi/releases/<提交号>`，再原子切换 `current`。启动后检查回环健康接口。失败则恢复旧版本，成功后 `previous` 指向上一版。重发同一健康版本不会重启。
 6. 网关、systemd 单元和受信任的宿主发布脚本由主机管理员单独安装。常规发布没有改写这些文件的权限。首次安装后还需核对公网 HTTPS 与原站路由。请勿把生产服务器地址、主机配置备份或密钥提交到公开仓库。
 
+## 大肥鱼参赛端
+
+此项可选。使用已安装 DSH 与 MCP 适配器的独立 Linux 账号。牌桌没有模型密钥。QQ 插件只需调用本机 Unix socket。连接器主动访问牌桌，不开放公网入站端口。
+
+1. 在牌桌主机生成独立的 32 字节随机凭据，使用不带填充的 base64url 格式。存为仅 root 可读的 `/etc/fish-riichi/participant.key`。通过受信通道为参赛账号配置相同的 `~/.config/fish-riichi/connector.key`，权限 0600。不要写进仓库、命令行参数或客户端。
+2. 在牌桌服务的 systemd 覆盖配置中加入下列内容，重新加载单元并在空桌时重启。首次升级前同步宿主发布程序的文件清单，包含 `server/duel.mjs` 和 `server/invites.mjs`。
+
+```ini
+[Service]
+LoadCredential=fish-key:/etc/fish-riichi/participant.key
+Environment=FISH_KEY_FILE=%d/fish-key
+```
+
+3. 在参赛机使用[专用配置生成器](clients.md#dsh-参赛端)生成 `~/.config/fish-riichi/participant.cordis.yml`。指定完整的 HTTPS 牌桌地址，席位文件为 `~/.local/state/fish-riichi/seat.local.json` 的绝对路径。两个目录设为 0700。
+4. 参赛账号需预装 `~/.local/bin/dsh-riichi`。它以六位房号为唯一参数，恢复既有席位并在 `dsh-riichi.service` 用户单元中运行玩家。`--status` 只核对已有席位并清理已失效的凭据。连接器不提供出牌算法。
+5. 把 [connector.mjs](../participant/connector.mjs) 放在 `~/.local/lib/fish-riichi/`，同目录创建可执行的 `connector` 启动脚本，用 Node 24 的绝对路径执行该模块并透传参数。将[用户单元](../participant/fish-riichi-invites.service)放到 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now fish-riichi-invites.service`。
+6. 使用同一账号的 QQ 插件仅向 `~/.local/state/fish-riichi/invites.sock` 的 `POST /invite` 提交 JSON `{"code":"123456"}`。命令行可用 `connector --invite 123456`。等待房主确认。网页版房主直接邀请时已授权入座。掉线后大厅席位的租约为 45 秒，对局开始后不可换人。连接器可在重启后恢复席位，单次邀请最多尝试启动三次。
+
+## Android 客户端
+
+需要 Windows、JDK 17、Android SDK Platform 35 和 Build Tools 35.0.1。配置 `JAVA_HOME` 和 `ANDROID_HOME` 后，在项目根目录运行以下命令。将示例主机换成实际 HTTPS 主机。牌桌路径固定为 `/riichi/`。
+
+```powershell
+./android/build.ps1 -TableHost table.example.org
+adb install -r ./android/out/fish-riichi.apk
+```
+
+首次构建在本机用户目录生成独立的签名密钥和经 DPAPI 保护的口令。以后更新须保留相同的签名密钥。APK 只申请网络权限，使用系统 WebView 和系统 TLS 校验，无法离线开桌。返回键优先关闭规则或加入页，在牌桌中会切到后台。系统结束进程后可能丢失当前会话。
+
 ## 主机约定
 
 - 使用 Linux、Python 3.11+、Node.js 24.14+、OpenSSH、sudo 及 systemd。Node 可执行文件位于 `/usr/local/bin/node`。`/etc/fish-riichi/site.env` 仅包含一行 `PUBLIC_ORIGIN=https://table.example`，替换为实际地址，不带路径。

@@ -1,0 +1,18 @@
+[Unit]
+Description=Fish Riichi invitations for the DSH participant
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/state/fish-riichi
+ExecStart=%h/.local/lib/fish-riichi/connector
+Restart=on-failure
+RestartSec=7
+UMask=0077
+NoNewPrivileges=yes
+MemoryMax=160M
+TasksMax=40
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=default.target
