@@ -61,8 +61,13 @@ test('web binding is single use, group scoped and short-lived, including after r
   const db=openDiary(':memory:',{clock:()=>now});
   t.after(()=>db.close());
   const a=id(),b=id();
+  const cancelled=id();
+  db.assign(cancelled);
+  assert(db.cancel(cancelled.ticket));
+  assert(!db.bind(cancelled.code,cancelled.reviewCode,other));
   db.assign(a);
   db.observe(a.ticket,game);
+  assert(!db.cancel(a.ticket));
   assert.equal(db.review(group).status,'none');
   assert.equal(db.bind(a.code,b.reviewCode,other),false);
   assert.equal(db.bind(a.code,a.reviewCode,group),true);
@@ -70,6 +75,7 @@ test('web binding is single use, group scoped and short-lived, including after r
   assert.equal(db.review(group).status,'playing');
   assert.equal(db.review(other,{code:a.code}).status,'none');
   db.observe(a.ticket,end,game,decision);
+  assert(!db.cancel(a.ticket));
   db.assign(b);
   db.observe(b.ticket,end);
   assert.equal(db.bind(b.code,b.reviewCode,other),true);

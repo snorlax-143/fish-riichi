@@ -218,6 +218,10 @@ export function openDiary(filename,{clock=Date.now}={}) {
     if(!room(code)||!pairing(key)||!scope(bucket))return false;
     return link.run(bucket,code,digest(key),clock()-30*60_000).changes===1;
   }
+  function cancel(id){
+    if(!ticket(id))return false;
+    return db.prepare('DELETE FROM matches WHERE id=? AND phase=0').run(digest(id)).changes===1;
+  }
   function observe(id,state,previous,receipt){
     if(!ticket(id)||!state?.me?.fish||!['playing','finished'].includes(state.phase))return;
     const row=read.get(digest(id));
@@ -266,5 +270,5 @@ export function openDiary(filename,{clock=Date.now}={}) {
     const rows=recent.all(row.bucket,clock()-30*day).filter(r=>!size||JSON.parse(r.data).size===size);
     return rows.length?stats(rows.slice(0,3)):'';
   }
-  return {assign,bind,review,observe,history,prune,close:()=>db.close()};
+  return {assign,bind,cancel,review,observe,history,prune,close:()=>db.close()};
 }

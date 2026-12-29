@@ -48,6 +48,12 @@ export function connector({api, file, origin, running, start, reconcile, diary, 
       seat=readSeat();
     }
     const {assignment:a}=await api({op:'poll',busy:!!seat||active,ticket:seat?.ticket});
+    // After a confirmed lobby cancellation the old pairing text must stop
+    // working, including when the host immediately invites another seat.
+    if(last && !seat && !active && last!==a?.ticket){
+      diary?.cancel?.(last);
+      last=undefined;
+    }
     if(!a)return;
     if(!safe(a.code)||typeof a.ticket!=='string'||!/^[0-9a-f-]{36}$/.test(a.ticket)||
         typeof a.token!=='string'||!validToken.test(a.token))throw failure('bad_offer');

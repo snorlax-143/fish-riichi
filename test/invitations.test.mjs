@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {Platform} from '../server/platform.mjs';
 import {createTableServer} from '../server/http.mjs';
 import {connector,inviteLocal,localInviteServer} from '../participant/connector.mjs';
+import {openDiary} from '../participant/diary.mjs';
 
 const key=()=>randomBytes(32).toString('base64url');
 function setup(t,size=2){
@@ -202,4 +203,26 @@ test('participant resumes after prolonged downtime, backs off and never reassign
   assert.equal(starts,8);
   assert.equal(readFileSync(file,'utf8'),before);
   assert.equal(view(seat.token).phase,'playing');
+});
+
+test('human replacement invalidates the old web pairing after the participant confirms release',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'riichi-cancel-')),file=join(dir,'seat.local.json');
+  const diary=openDiary(':memory:');
+  t.after(()=>{diary.close();if(existsSync(file))unlinkSync(file);rmdirSync(dir)});
+  const {table,code,command,view}=setup(t);
+  const ctl=connector({file,origin:'https://table.example/',diary,
+    api:async body=>table.fish.handle(body),running:async()=>false,start:async()=>{},
+    reconcile:async()=>{
+      assert.throws(()=>view(JSON.parse(readFileSync(file)).token),/invalid_session/);
+      unlinkSync(file);
+    }});
+  await ctl.poll();
+  command('inviteFish');await ctl.poll();
+  const pairing=view().reviewCode;
+  assert(pairing);
+  const human=table.join(code,{name:'Human'});
+  command('accept',{id:human.state.me.id,replaceId:view().prioritySeat});
+  await ctl.poll();
+  assert.equal(diary.bind(code,pairing,'f'.repeat(64)),false);
+  assert(!existsSync(file));
 });

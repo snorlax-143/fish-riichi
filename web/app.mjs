@@ -298,6 +298,12 @@ function accept(next, force=false) {
   next.timing??=clocks.standard;
   if(state?.timing && describeClock(state.timing)!==describeClock(next.timing))
     toast('时限已调整'+(next.host?'':'，请重新准备'));
+  if(state?.reviewCode && state.reviewCode!==next.reviewCode)
+    toast('大肥鱼已离座，这次邀请不会生成复盘。');
+  if(el('guide').open){
+    el('timerInfo').textContent=describeClock(next.timing);
+    el('reviewControls').innerHTML=reviewControl(next);
+  }
   if(next.phase!=='lobby' && el('timerDialog').open)el('timerDialog').close();
   // The host can still return to copy the pairing text after a reload.
   if(next.phase==='finished')void seats.save(session,false,Math.max(0,next.expires-next.now));
@@ -349,6 +355,7 @@ function reset() {
   declaring=false;
   lastSave=0;
   if(el('timerDialog').open)el('timerDialog').close();
+  if(el('guide').open)el('guide').close();
   connection(false);
   history.replaceState(null,'',base.pathname);
   home(false);
@@ -494,8 +501,11 @@ async function click(btn) {
     el('timerDialog').showModal();
     return;
   }
-  if(op==='copyReview'&&state.host&&state.reviewCode)
-    return copy('关联复盘 '+state.code+' '+state.reviewCode,'只可关联一个群。在目标 QQ 群 @大肥鱼 后粘贴');
+  if(op==='copyReview'){
+    if(state.host&&state.reviewCode)
+      return copy('关联复盘 '+state.code+' '+state.reviewCode,'只可关联一个群。在目标 QQ 群 @大肥鱼 后粘贴');
+    return;
+  }
   if (op==='copyCode') return copy(state.code);
   if (op==='copyQQ') return copy('来打麻将，房号 '+state.code,'已复制。在 QQ 群里 @大肥鱼 后粘贴');
   if (op==='copy') return copy(base.href+'?room='+state.code);
@@ -542,6 +552,7 @@ el('reviewControls').onclick=e=>{
   if(button)exclusive(()=>click(button));
 };
 el('dismiss').onclick=()=>el('guide').close();
+el('guide').onclose=()=>{el('reviewControls').replaceChildren()};
 el('closeTimer').onclick=()=>el('timerDialog').close();
 el('timerForm').onsubmit=e=>{
   e.preventDefault();

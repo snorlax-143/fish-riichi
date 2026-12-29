@@ -190,7 +190,11 @@ try {
   await shot(a,'duel-priority');
   await button(a,'accept').click();
   await phase(b,'lobby');
+  // Admission wakes the guest's long poll before the host's POST may
+  // arrive. Confirm both independent views have applied the new revision.
+  await a.locator('.seats').getByText('临时赶来的朋友').waitFor();
   assert.equal(await button(a,'copyReview').count(),0);
+  assert.match(await a.locator('#toast').innerText(),/已离座/);
   await button(b,'ready').click();
   await a.locator('[data-op=start]:enabled').waitFor();
   await button(a,'editTiming').click();
