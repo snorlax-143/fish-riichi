@@ -41,6 +41,11 @@ test('web invitation needs the host, one online participant and no public claim 
   assert.throws(()=>table.command(other.state.code,other.token,{op:'inviteFish'}),/fish_busy/);
   const a=poll();
   assert.deepEqual(poll(),a);
+  assert.match(view().reviewCode,/^[\w-]{16}$/);
+  assert.equal(view().reviewCode,a.reviewCode);
+  assert(!JSON.stringify(view(a.token)).includes(a.reviewCode));
+  assert(!table.fish.handle({op:'invite',code}).createdTicket);
+  assert.throws(()=>view(a.reviewCode),/invalid_session/);
   assert.equal(view().fish,'seated');
   assert.equal(view(a.token).me.fish,true);
   assert.equal(view(a.token).me.kind,'external');
@@ -48,6 +53,7 @@ test('web invitation needs the host, one online participant and no public claim 
   assert.throws(()=>command('start'),/need_two_ready/);
   advance(46000);
   assert.equal(view().seats.length,1);
+  assert(!view().reviewCode);
   assert.throws(()=>view(a.token),/invalid_session/);
   assert(!poll());
   command('inviteFish');
@@ -57,8 +63,12 @@ test('web invitation needs the host, one online participant and no public claim 
 test('QQ consent, cancellation, retry and pre-game priority are bound to the precise seat',t=>{
   const {code,view,command,qq,poll,table}=setup(t);
   poll();
-  assert.equal(qq().status,'requested');
+  const invitation=qq();
+  assert.equal(invitation.status,'requested');
   const a=poll();
+  assert.equal(invitation.createdTicket,a.ticket);
+  assert(!qq().createdTicket);
+  assert(!a.reviewCode);
   assert.equal(view(a.token).phase,'pending');
   assert(!view(a.token).seats);
   assert.throws(()=>command('ready',{ready:true},a.token),/not_seated/);
@@ -156,4 +166,40 @@ test('authenticated connector, local QQ call, duplicate polls and a lost runner'
   assert.equal(readFileSync(file,'utf8'),privateSeat);
   assert.equal(starts,2);
   assert(existsSync(file));
+});
+
+test('participant resumes after prolonged downtime, backs off and never reassigns a duplicate QQ invite',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'riichi-recover-')),file=join(dir,'seat.local.json');
+  t.after(()=>{if(existsSync(file))unlinkSync(file);rmdirSync(dir)});
+  const {table,code,view,command}=setup(t);
+  const assigned=[];
+  let now=0,starts=0,running=false;
+  const config={file,origin:'https://table.example/',api:async body=>{
+    assert(!Object.hasOwn(body,'scope'));
+    return table.fish.handle(body);
+  },clock:()=>now,running:async()=>running,start:async()=>{starts++},reconcile:async()=>{},
+  diary:{assign:(a,scope)=>{if(scope)assigned.push(scope);return true}}};
+  const service=connector(config);
+  const result=await service.invite(code,'a'.repeat(64));
+  assert.equal(result.linked,true);
+  const before=readFileSync(file,'utf8');
+  assert(!(await service.invite(code,'b'.repeat(64))).linked);
+  assert.deepEqual(assigned,['a'.repeat(64)]);
+  command('accept',{id:view().requests[0].id});
+  const seat=JSON.parse(before);
+  command('ready',{ready:true},seat.token);command('start');
+  assert.equal(starts,1);
+  for(const delay of [15000,30000,60000,120000,120000]){
+    const previous=starts;
+    now+=delay-1;await service.poll();assert.equal(starts,previous);
+    now++;await service.poll();assert.equal(starts,previous+1);
+  }
+  running=true;
+  await service.poll();now+=31000;await service.poll();
+  running=false;await service.poll();assert.equal(starts,7);
+  const recovered=connector(config);
+  await recovered.poll();
+  assert.equal(starts,8);
+  assert.equal(readFileSync(file,'utf8'),before);
+  assert.equal(view(seat.token).phase,'playing');
 });

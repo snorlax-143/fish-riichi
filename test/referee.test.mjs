@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Referee, wall, rules, timeoutChoice } from '../server/referee.mjs';
 
-function fixture(concealed, draw) {
+function fixture(concealed, draw, later=[]) {
   const g = new Referee('east');
   g.kaiju(0);
   const shan = wall(g._rule);
@@ -14,7 +14,7 @@ function fixture(concealed, draw) {
     prefix.push(...tiles);
   }
   assert.equal(prefix.length, 52);
-  prefix.push(draw);
+  prefix.push(draw,...later);
   for (const tile of prefix) {
     const i = shan._pai.indexOf(tile);
     assert.notEqual(i, -1, 'invalid fixture ' + tile);
@@ -148,6 +148,29 @@ test('declaring riichi, menzen tsumo and nine terminals require an explicit choi
   const nine = fixture(['m19p19s19z1234567',...hands.slice(1)],'m2');
   choose(nine,0,'nineTerminals');
   assert.equal(nine.outcome.type,'draw');
+});
+
+test('four-player riichi auto-discard opens the ordinary reaction window after a restart',()=>{
+  const g=fixture(['m12p123s123z55566','m2468p2468s2468z1','m12p1357s1357z234','m33p2468s2468z567'],
+    'z7',['z2','z4','z1','m0']);
+  choose(g,0,'riichi',o=>o.drawn);
+  choose(g,1,'discard',o=>o.drawn);
+  choose(g,2,'discard',o=>o.drawn);
+  const resumed=Referee.restore(JSON.parse(JSON.stringify(g)));
+  choose(resumed,3,'discard',o=>o.drawn);
+  assert.equal(resumed.view(0).turn,null);
+  assert.equal(resumed.view(0).players[0].discards.at(-1),'m0_');
+  assert.equal(resumed.view(1).events.at(-1).autoRiichi,true);
+  assert(resumed.view(1).turn.options.some(o=>o.kind==='chi'));
+});
+
+test('reaction and settlement clocks use separate room rules',()=>{
+  const g=reaction();
+  g.timing={move:53,reaction:16,settlement:24};
+  choose(g,0,'discard',o=>o.drawn);
+  assert.equal(g.deadline,16001);
+  choose(g,1,'pass'); choose(g,2,'pass'); choose(g,3,'ron');
+  assert.equal(g.deadline,24001);
 });
 
 test('concealed kan draws a replacement, exposes a new indicator and keeps the hand legal', () => {

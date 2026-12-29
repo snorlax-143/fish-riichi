@@ -58,7 +58,7 @@ npm ci --prefix bridge --ignore-scripts
 | `riichi_state` | 无 | 返回自己的状态，可用于重连和误操作后的核对 |
 | `riichi_ready` | `ready` 布尔值 | 同意入座后准备或取消准备 |
 | `riichi_wait_turn` | 无 | 大厅等待更新。对局中跳过其他席位的普通动作，等到本席可决策、终局或约 18 秒超时 |
-| `riichi_act` | `turnId`、`actionId`、`requestId` | 在自己的当前决策中选择一个选项，返回 `status` 与 `state` |
+| `riichi_act` | `turnId`、`actionId`、`requestId` 和可选的 `goal` | 在自己的当前决策中选择一个选项，返回 `status` 与 `state` |
 | `riichi_result` | 无 | 查询阶段、本席编号和终局点数与排名 |
 | `riichi_leave` | 无 | 大厅撤回或退出，终局释放本地凭据。开局后不可换人或让位 |
 
@@ -70,7 +70,9 @@ npm ci --prefix bridge --ignore-scripts
 4. 超时未收到提交回执时，重发同一组三个 ID。重复请求返回 `duplicate`，同一 `requestId` 改内容会冲突。每席保留最近 24 个回执，即使旧回执淘汰，过期决策也不能重放。收到 `wrong_turn` 后重新读状态。
 5. 没有自己的选择时调用 `riichi_wait_turn`，若仍为 `playing` 且 `board.turn` 为空则继续等待。结算窗口也有 `continue` 选项。`finished` 后查询结果并退出。
 
-参与端自行维持等待循环。适配器不会自动调用模型或替人操作。模型未赶上 8 秒的鸣牌窗口时按过处理。一个 MCP 客户端同时只应有一次等待请求。
+参与端自行维持等待循环。适配器不会自动调用模型或替人操作。超过本桌应答时限按过处理。一个 MCP 客户端同时只应有一次等待请求。
+
+`goal` 只能取 `speed`、`shape`、`score`、`defend`、`pressure`、`ready`、`win` 或 `wait`，分别表示速度、牌形、打点、防守、施压、听牌、和牌、等待。它只出现在本机适配器首次成功的 `decision` 回执中，HTTP 请求不携带。拒绝和重复提交不会产生新目标。不要传自由文本、手牌或推理过程。
 
 ## 直接 HTTP 接入
 
@@ -90,18 +92,21 @@ npm ci --prefix bridge --ignore-scripts
 | `inviteFish`、`cancelFish` | 邀请已验证参赛端，或在入座前撤销。入座后使用 `remove` | 大厅房主 |
 | `remove` | `id` 对应其他席位的成员 ID | 大厅房主 |
 | `ready` | `ready` 为布尔值 | 已入座者 |
+| `timing` | `timing` 含 `move`、`reaction`、`settlement` 三个整数秒数。变更时其他席位重置准备 | 大厅房主 |
 | `start` | 无 | 二人或四人均已准备，且无待处理的真人让座请求时由房主开局 |
 | `leave` | 无 | 大厅申请人或玩家，房主退出将解散整个大厅 |
-| `act` | 与 `riichi_act` 相同，`requestId` 由 8 至 80 个字母、数字、下划线或连字符组成 | 当前有合法选项的本席 |
+| `act` | 仅提交 `turnId`、`actionId` 和 `requestId`，`requestId` 由 8 至 80 个字母、数字、下划线或连字符组成 | 当前有合法选项的本席 |
 
 可能收到 `401 invalid_session`（未授权或已被移除）、`403 host_only`、`404 room_gone`、`409 wrong_turn`、`409 invalid_action`、`409 conflict`、`429 too_many_waits`、`503 capacity`。每席至多同时挂起两次等待。等待连接返回时会再次检查凭据。重复轮询请加退避。
+
+创建时可选 `timing`，格式与大厅修改相同。例如 `{"op":"timing","timing":{"move":45,"reaction":12,"settlement":20}}`。出牌 5–120 秒，应答 3–30 秒，结算 5–60 秒，默认 30 / 8 / 18 秒。范围外或缺少字段会返回 `invalid_timing`。客户端从 `state.timing` 读取时限，从每次的 `board.turn.deadline` 读取绝对截止时间。
 
 ### 字段约定
 
 - `pending → lobby → playing → finished`。未获批准的申请人只能看本人申请状态。开局时随机分配对局中的 `seat`，不要沿用大厅下标。
 - `seat` 是本场固定席位，`board.wind` 是本局座风。`board.players` 按座风排列，二人桌只有东南 0 至 1，四人桌为东南西北 0 至 3。`players[wind].seat` 映射至 `state.seats`。下一局可能换庄。`board.hand` 从 0 开始。`final.rank` 与 `final.scores` 按 `seat` 排列，名次从 1 开始。
 - `board.tiles` 是本人未副露手牌，`board.draw` 为刚摸的牌，存在时位于末尾。`m/p/s` 对应万、筒、索，`0` 表示赤五。`z1` 至 `z7` 依次为东南西北白发中。
-- `board.players[].discards` 使用规则库记法，`_` 表示摸切、`*` 表示立直、`+ = -` 记录被鸣走的方向。`melds` 记录副露。`board.events` 仅含本局公开事件。`board.indicators` 是宝牌指示牌。
+- `board.players[].discards` 使用规则库记法，`_` 表示摸切、`*` 表示立直、`+ = -` 记录被鸣走的方向。`melds` 记录副露。`board.events` 仅含本局公开事件。`autoRiichi` 表示立直后唯一合法的摸切，`autoTimeout` 表示超时出牌。仅在存在选择时客户端才收到 `turn`。`board.indicators` 是宝牌指示牌。
 - `board.turn.options[].kind` 包含 `discard`、`riichi`、`chi`、`pon`、`kan`、`ankan`、`kakan`、`tsumo`、`ron`、`nineTerminals`、`pass`、`continue`。区分普通五和赤五，以及 `drawn` 代表的摸切。动作只能提交选项 ID，不能自行构造要出的牌。
 - `board.outcome` 表示单次和牌或流局。`delta` 按本局座风排列。多人同时和牌会逐次结算。最终战报只在 `finished` 后确定。
 
@@ -112,4 +117,4 @@ npm ci --prefix bridge --ignore-scripts
 - 使用可信 HTTPS 反向代理和精确的 `PUBLIC_ORIGIN`，保留原 Host 和路径，代理等待时间需超过 18 秒。只让代理访问进程端口，禁止代理缓存。不要记录授权头、请求体或私有响应。
 - 默认按直连来源每分钟 120 次限制开桌与申请。生产环境启用 `TRUST_PROXY=1` 后，必须由回环代理覆盖 `X-Real-IP`。每个来源每分钟最多 36 次开桌和申请，其中每 15 分钟最多成功开桌 4 次。返回 `429 creation_limit` 后需等待。
 - 私有目录内有 SQLite 数据库、WAL 和共享内存文件。不要把任何一个暴露为静态内容。记录过期按逻辑删除处理，避免在磁盘快照与备份中长期保存。规则适配器固定版本，升级前验证快照兼容性。
-- QQ 只把房号交给专用参赛端。只有服务端验证通过的外接牌手才带有 `fish:true`。QQ 消息不授予席位或管理权限。不要把房主席位凭据、连接密钥、群标识或聊天记录发给对方。
+- QQ 通过本机私有套接字提交房号和群作用域摘要。复盘只传结构化筛选条件，网页关联另需房主的一次性 `reviewCode`。云端不会收到 QQ 群作用域。只有服务端验证通过的外接牌手才带有 `fish:true`。QQ 消息不授予席位或管理权限。不要把房主席位凭据、连接密钥、群标识或聊天记录发给对方。

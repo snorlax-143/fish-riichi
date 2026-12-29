@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { Referee } from './referee.mjs';
+import { Referee, standardTiming } from './referee.mjs';
 import { Duel } from './duel.mjs';
 import { Invitations, prioritySeat, releaseFish, fishName } from './invites.mjs';
 
@@ -18,6 +18,14 @@ function check(condition, code, status) {
 const minute = 60_000;
 const idle = {lobby: 15 * minute, playing: 90 * minute, finished: 30 * minute};
 const digest = token => createHash('sha256').update(token).digest('hex');
+
+function timingRules(value) {
+  const valid = (s,min,max) => Number.isInteger(s) && s >= min && s <= max;
+  check(value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === 3 && valid(value.move,5,120) &&
+    valid(value.reaction,3,30) && valid(value.settlement,5,60), 'invalid_timing');
+  return {move:value.move, reaction:value.reaction, settlement:value.settlement};
+}
 
 function member({name, kind = 'human'}, token) {
   check(typeof name === 'string', 'invalid_name');
@@ -88,6 +96,7 @@ export class Platform {
     }
     const room = JSON.parse(row.body);
     room.size ??= 4; // persisted rooms from before the duel mode
+    room.timing ??= standardTiming;
     if (room.phase === 'lobby' && room.fish?.until <= now) {
       releaseFish(room);
       this.persist(room);
@@ -110,7 +119,7 @@ export class Platform {
     }
   }
 
-  create({name, format = 'east', size = 4}) {
+  create({name, format = 'east', size = 4, timing=standardTiming}) {
     check(size === 2 || size === 4, 'invalid_size');
     check(format === 'east' || format === 'south', 'invalid_format');
     this.tick();
@@ -122,7 +131,7 @@ export class Platform {
     check(!this.fish.key || owner.name !== fishName, 'reserved_name');
     owner.ready = true;
     const room = {
-      code, format, size, owner: owner.id, phase: 'lobby', revision: 0,
+      code, format, size, timing:timingRules(timing), owner: owner.id, phase: 'lobby', revision: 0,
       seats: [owner], requests: [], expires: this.clock() + idle.lobby,
     };
     this.persist(room);
@@ -147,10 +156,12 @@ export class Platform {
     const seat = room.seats.indexOf(person);
     const base = {
       code: room.code, format: room.format, size:room.size, revision: room.revision, now: this.clock(),
-      expires: room.expires, me: summary(person), phase: room.phase,
+      timing:{...room.timing}, expires: room.expires, me: summary(person), phase: room.phase,
     };
     if (seat < 0) return {...base, phase: 'pending'};
     const state = {...base, seat, seats: room.seats.map(summary), host: room.owner === person.id};
+    const reviewCode=room.seats.find(p=>p.fish)?.reviewCode;
+    if (state.host && reviewCode) state.reviewCode=reviewCode;
     if (room.phase === 'lobby' && state.host) {
       state.requests = room.requests.map(summary);
       if (this.fish.key) state.fish = room.seats.some(p=>p.fish) ? 'seated'
@@ -215,6 +226,14 @@ export class Platform {
     } else {
       check(host, 'host_only', 403);
       switch (body.op) {
+        case 'timing': {
+          const next=timingRules(body.timing);
+          if (Object.keys(next).some(k=>room.timing[k]!==next[k])) {
+            room.timing = next;
+            for (const p of room.seats) if (p.id !== room.owner) p.ready = false;
+          }
+          break;
+        }
         case 'inviteFish':
           this.fish.request(room,'web');
           return {status:'ok', state:this.view(room,person)};
@@ -260,7 +279,7 @@ export class Platform {
           }
           room.requests = [];
           room.phase = 'playing';
-          room.game = (room.size === 2 ? Duel : Referee).start(room.format, now);
+          room.game = (room.size === 2 ? Duel : Referee).start(room.format, now, room.timing);
           break;
         }
         default: throw new Problem('invalid_request');

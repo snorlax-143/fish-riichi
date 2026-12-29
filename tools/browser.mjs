@@ -12,7 +12,8 @@ const out = process.env.SCREENSHOTS;
 if (out) mkdirSync(out, {recursive: true});
 const mount = process.env.TEST_BASE_PATH || '/riichi/';
 const fishKey = randomBytes(32).toString('base64url');
-const app = createTableServer({pollMs: 2200, basePath:mount, fishKey});
+let skew=0;
+const app = createTableServer({pollMs: 2200, basePath:mount, fishKey, clock:()=>Date.now()+skew});
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const url = 'http://127.0.0.1:' + app.server.address().port + mount;
@@ -160,8 +161,10 @@ try {
   await a.goto(url);
   await a.fill('[name=name]','房主');
   await a.locator('label:has([name=size][value="2"])').click();
+  await a.selectOption('[name=preset]','relaxed');
   await a.click('[type=submit]');
   await phase(a,'lobby');
+  assert.match(await a.locator('.lobbyTiming').innerText(),/60 秒.*15 秒.*25 秒/);
   assert.equal(await a.locator('.seats>div').count(),2);
   await a.evaluate(()=>Object.defineProperty(navigator,'clipboard',{
     value:{writeText:async value=>{window.inviteText=value}}
@@ -175,6 +178,8 @@ try {
   await rpc('api/rooms/'+assignment.code+'/command',assignment.token,{op:'ready',ready:true});
   await a.locator('[data-op=start]:enabled').waitFor();
   await a.locator('.verified').waitFor();
+  await button(a,'copyReview').click();
+  assert.match(await a.evaluate(()=>window.inviteText),/^关联复盘 [1-9]\d{5} [\w-]{16}$/);
   await shot(a,'duel-invited');
   await b.goto(a.url());
   await b.fill('[name=name]','临时赶来的朋友');
@@ -185,7 +190,20 @@ try {
   await shot(a,'duel-priority');
   await button(a,'accept').click();
   await phase(b,'lobby');
+  assert.equal(await button(a,'copyReview').count(),0);
   await button(b,'ready').click();
+  await a.locator('[data-op=start]:enabled').waitFor();
+  await button(a,'editTiming').click();
+  await a.selectOption('#timerForm [name=preset]','custom');
+  for(const [field,value] of [['move','67'],['reaction','14'],['settlement','20']])
+    await a.fill('#timerForm [name='+field+']',value);
+  await shot(a,'edit-timing');
+  await a.click('#timerForm [type=submit]');
+  await a.locator('[data-op=start]:disabled').waitFor();
+  await b.getByText('准备',{exact:true}).waitFor();
+  assert.match(await b.locator('.lobbyTiming').innerText(),/67 秒.*14 秒.*20 秒/);
+  await button(b,'ready').click();
+  await a.locator('[data-op=start]:enabled').waitFor();
   await button(a,'start').click();
   await Promise.all(pair.map(p=>phase(p,'playing')));
   for(const p of pair){
@@ -193,6 +211,82 @@ try {
     assert.equal(await p.locator('.river').count(),2);
     assert.equal(await p.locator('.backs').count(),1);
     await checkLayout(p);
+  }
+  // A saved browser seat must work in a completely new tab, without
+  // creating or re-joining the same table. Only the local credential works.
+  const first=await b.locator('.rack').innerHTML();
+  const ctx=b.context();
+  await b.close();
+  const reopened=await ctx.newPage();
+  reopened.setDefaultTimeout(12000);
+  reopened.on('pageerror',err=>errors.push(err.message));
+  await reopened.goto(url);
+  await phase(reopened,'playing');
+  assert.equal(await reopened.locator('.rack').innerHTML(),first);
+  assert.equal(reopened.url(),a.url());
+  pair[1]=reopened;
+  await ctx.setOffline(true);
+  await reopened.locator('#network:visible').waitFor();
+  assert.equal(await reopened.locator('main').evaluate(e=>e.inert),true);
+  await shot(reopened,'reconnecting');
+  await ctx.setOffline(false);
+  await reopened.locator('#network').waitFor({state:'hidden'});
+  assert.equal(await reopened.locator('main').evaluate(e=>e.inert),false);
+  // Drop an action before sending it, then lose an acknowledgement after
+  // the server commits it. The first must retry, the second must not.
+  for(const applied of [false,true]){
+    const turnPage=(await pair[0].locator('.pick.drawn:enabled').count())?pair[0]:pair[1];
+    const before=await turnPage.locator('.riverRow .tile').count();
+    let attempts=0,request;
+    const intercept=async route=>{
+      const body=route.request().postDataJSON();
+      if(body.op!=='act')return route.continue();
+      if(++attempts===1){
+        request=body.requestId;
+        if(applied)await route.fetch();
+        return route.abort();
+      }
+      assert.equal(body.requestId,request);
+      return route.continue();
+    };
+    const target='**/api/rooms/*/command';
+    await turnPage.route(target,intercept);
+    await turnPage.locator('.pick.drawn:enabled').click();
+    await turnPage.locator('.pick.drawn:enabled').click();
+    await Promise.all(pair.map(p=>p.waitForFunction(n=>document.querySelectorAll('.riverRow .tile').length===n+1,before)));
+    await turnPage.locator('#network').waitFor({state:'hidden'});
+    assert.equal(attempts,applied?1:2);
+    await turnPage.unroute(target,intercept);
+    for (const p of pair) {
+      const pass=p.locator('[data-op=move]').filter({hasText:'过'});
+      if(await pass.count())await pass.first().click();
+    }
+    await Promise.any(pair.map(p=>p.locator('.pick.drawn:enabled').waitFor()));
+  }
+  // A lost hand discard spanning the deadline must not be retried into
+  // another decision. Only the server's timeout draw may appear.
+  {
+    const turnPage=(await pair[0].locator('.pick.drawn:enabled').count())?pair[0]:pair[1];
+    const before=await turnPage.locator('.riverRow .tile').count();
+    const target='**/api/rooms/*/command';
+    let attempts=0;
+    const interrupt=async route=>{
+      attempts++;
+      skew+=69000;
+      return route.abort();
+    };
+    await turnPage.route(target,interrupt);
+    const hand=turnPage.locator('.pick:not(.drawn):enabled').first();
+    await hand.click();
+    await hand.click();
+    await Promise.all(pair.map(p=>p.waitForFunction(n=>document.querySelectorAll('.riverRow .tile').length===n+1,before)));
+    await turnPage.locator('#network').waitFor({state:'hidden'});
+    await turnPage.unroute(target,interrupt);
+    assert.equal(attempts,1);
+    assert.equal(await turnPage.evaluate(()=>{
+      const saved=JSON.parse(sessionStorage.getItem('fish-riichi-seat-v1'+location.pathname.slice(0,-1)));
+      return !!saved.action;
+    }),false);
   }
   for(let i=0;i<215;i++) {
     const counts=await Promise.all(pair.map(p=>advance(p,93)));
@@ -206,8 +300,24 @@ try {
       if(p===a)await shot(p,'duel-'+size.width);
     }
   }
+  const shared=await browser.newContext({viewport:screens[3],locale:'zh-CN'});
+  const privateTab=await shared.newPage();
+  privateTab.setDefaultTimeout(12000);
+  await privateTab.goto(url);
+  await privateTab.selectOption('[name=preset]','custom');
+  await shot(privateTab,'mobile-timing');
+  assert(await privateTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await privateTab.fill('[name=name]','临时');
+  await privateTab.uncheck('[name=remember]');
+  await privateTab.click('[type=submit]');
+  await phase(privateTab,'lobby');
+  await privateTab.close();
+  const clean=await shared.newPage();
+  await clean.goto(url);
+  await phase(clean,'home');
+  await shared.close();
   assert.deepEqual(errors,[]);
-  console.log('PASS • live invitation, priority replacement, two/four distinct seats, reload and dense boards on four viewports');
+  console.log('PASS • timing, recovery, dropped actions and acknowledgements, web invitations, priority and two/four-seat layouts');
 } catch(err) {
   console.error('client errors',errors.slice(0,2));
   if (browser) for(const [i,c] of browser.contexts().entries()) {

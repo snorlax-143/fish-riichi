@@ -8,6 +8,7 @@ const staticTypes = {
   '/': 'text/html; charset=utf-8',
   '/table.css': 'text/css; charset=utf-8',
   '/app.mjs': 'text/javascript; charset=utf-8',
+  '/seat.mjs': 'text/javascript; charset=utf-8',
   '/tiles.mjs': 'text/javascript; charset=utf-8',
   '/fish.svg': 'image/svg+xml',
 };

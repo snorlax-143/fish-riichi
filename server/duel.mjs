@@ -9,8 +9,8 @@ function waits(hand) {
 }
 
 export class Duel extends Referee {
-  constructor(format) {
-    super(format);
+  constructor(format,timing) {
+    super(format,timing);
     this.schema = 'duel/1';
     this._rule['ツモ番なしリーチあり'] = true; // check the two-draw threshold below
     this._rule['カンドラ後乗せ'] = false;
@@ -21,8 +21,8 @@ export class Duel extends Referee {
     };
   }
 
-  static start(format, now) {
-    const game = new Duel(format);
+  static start(format, now,timing) {
+    const game = new Duel(format,timing);
     game.model.qijia = randomInt(2);
     game.deal();
     game.advance(now);

@@ -13,8 +13,23 @@
   <header><div class="brand"><img src="./fish.svg" alt="">大肥鱼雀室</div>
     <div class="right"><span id="status" role="status">友人场</span><button id="rules">规则说明</button></div>
   </header>
+  <div id="network" class="network" role="status" hidden>
+    <span id="networkText">正在返回牌桌…</span>
+    <button id="retry" type="button">立即重连</button>
+  </div>
   <main id="screen"><noscript>请启用 JavaScript 后重新打开牌桌。</noscript></main>
   <p id="toast" role="alert" hidden></p>
+  <dialog id="timerDialog" aria-labelledby="timerTitle">
+    <form id="timerForm">
+      <h2 id="timerTitle">调整本桌时限</h2>
+      <div id="timerFields"></div>
+      <p class="muted">修改时限后，其他已入座的玩家需要重新准备。开局后本场时限锁定。</p>
+      <div class="actions">
+        <button type="button" id="closeTimer">取消</button>
+        <button class="primary" type="submit">保存时限</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="guide">
     <div class="row"><h2>友人场规则</h2><button id="dismiss">关闭</button></div>
     <h3>入座</h3>
@@ -27,8 +42,16 @@
     <p>庄家和牌或荒牌听牌时连庄。末局庄家和牌且领先、末局换庄或一方分数为负时结束。平分时起庄者在前，剩余立直棒归首位。九种九牌和两家合计四杠可中途流局，不设延长场。</p>
     <h3>操作</h3>
     <p>点牌选中，再点一次或按「打出」确认。先点「立直」再选牌，即可声明立直。立直棒 1,000 点。标有横线的牌已被鸣走，横置的牌表示立直宣言。</p>
-    <p>打牌 30 秒，鸣牌和荣和 8 秒。超时默认过，必须出牌时优先摸切，鸣牌后按固定顺序打出一张合法牌。过和可能导致振听。结算 18 秒后自动继续。</p>
+    <p>立直成立后，只有摸切可选时自动打出摸入牌。可以自摸、荣和或暗杠时仍等你决定。其他人可以照常对自动打出的牌吃、碰、杠、荣和。</p>
+    <h3>本桌时限</h3>
+    <p id="timerInfo">默认出牌 30 秒、应答 8 秒、结算 18 秒。</p>
+    <p>房主可在开局前调整时限。超时默认过，必须出牌时优先摸切，鸣牌后按固定顺序打出一张合法牌。过和可能导致振听。</p>
     <h3>重连</h3>
-    <p>断线时倒计时仍在继续。请在原标签页刷新重连。关闭标签页可能丢失席位。房间码可邀请他人申请，无法取回原座位。</p>
+    <p>断线时保持席位，倒计时继续。网络恢复或切回前台时自动同步。勾选「记住本机席位」后，关闭网页或 App 也能在同一浏览器或 App 恢复。共用设备请取消勾选。</p>
+    <p>退出、房间过期、清除数据或换设备后，房号无法代替席位凭据。席位记录最长保留 24 小时，牌桌以服务器时间为准。</p>
+    <h3>和大肥鱼复盘</h3>
+    <p>在 QQ 邀请大肥鱼入座后，终局可在邀请群 @大肥鱼 说「复盘刚才的麻将」「东一局第六巡为什么打五筒」或「麻将战绩」。对局中只报进度。</p>
+    <p>网页邀请时，房主可在这里复制关联语，在目标 QQ 群 @大肥鱼 后粘贴。每桌只能绑定一个群，请在终局后 30 分钟内完成。关联语不能用来入座。</p>
+    <div id="reviewControls"></div>
   </dialog>
 </body></html>
