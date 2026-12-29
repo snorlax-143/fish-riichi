@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { callName, cueFor, limitName } from '../web/scene.mjs';
 import { frame } from '../web/showcase.mjs';
-import { faceIndex, label } from '../web/tiles.mjs';
+import { faceIndex, label, matchingFaces } from '../web/tiles.mjs';
 import { createTableServer } from '../server/http.mjs';
 
 test('all 34 faces and three red fives have distinct atlas cells, including draw markers',()=>{
@@ -17,6 +17,14 @@ test('all 34 faces and three red fives have distinct atlas cells, including draw
     assert(index>=0 && index<40);
     assert(!label(key).includes('undefined'));
   }
+});
+test('public matches combine red fives without revealing backs or mixing suits',()=>{
+  for(const suit of 'mps') for(const five of '05'){
+    assert.deepEqual(matchingFaces(suit+five+'_*'),[suit+'5',suit+'0']);
+  }
+  assert.deepEqual(matchingFaces('z5'),['z5']);
+  assert.deepEqual(matchingFaces('s3-'),['s3']);
+  for(const v of ['_',undefined,'z0']) assert.deepEqual(matchingFaces(v),[]);
 });
 test('only new public events replay, including calls with red fives and double ron',()=>{
   assert.deepEqual(['p340-','p505+','z1111','m555-0','s5555='].map(callName),['吃','碰','杠','杠','杠']);
@@ -35,6 +43,13 @@ test('only new public events replay, including calls with red fives and double r
   b.board.serial++;
   assert.deepEqual(cueFor(b,a),{kind:'ron',wind:2});
   assert.equal(cueFor(frame(0),b).kind,'deal');
+});
+test('forced draws land on the correct river without stealing a riichi announcement',()=>{
+  const before=frame(5),now=frame(6);
+  for(let wind=1;wind<4;wind++) now.board.events.push({kind:'discard',wind,tile:'p1_',autoRiichi:true});
+  assert.deepEqual(cueFor(now,before),{kind:'discard',tile:'p1_',wind:3,autoRiichi:true,declaration:0});
+  now.board.serial++;
+  assert.equal(cueFor(now,before),null);
 });
 test('limit captions use base points and the actual dealer, never the collected deposits',()=>{
   const checks=[[7700,''],[8000,'满贯'],[12000,'跳满'],[16000,'倍满'],[24000,'三倍满'],[32000,'累计役满']];

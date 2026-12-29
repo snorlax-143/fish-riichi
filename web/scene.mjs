@@ -155,8 +155,15 @@ export function cueFor(s,prev) {
   if (earlier.outcome || b.events.length<earlier.events.length || b.hand!==earlier.hand || b.round!==earlier.round)
     return {kind:'deal'};
   const fresh=b.events.slice(earlier.events.length);
-  if (fresh.length>3) return null;
   const last=fresh.at(-1);
+  // A single server transition can now contain several forced tsumogiri.
+  // Land the final discard, but credit an intervening declaration to its
+  // actual player. Do not replay a backlog across missed snapshots.
+  if (last?.autoRiichi && b.serial===earlier.serial+1) {
+    const declaration=fresh.find(e=>e.kind==='discard' && e.tile.includes('*'));
+    if (declaration) return {...last,declaration:declaration.wind};
+  }
+  if (fresh.length>3) return null;
   const meld=fresh.find(e=>e.kind==='meld');
   if (meld) return {...meld,title:callName(meld.meld)};
   if (last?.kind==='discard' && last.tile.includes('*')) return {...last,kind:'riichi'};
@@ -217,9 +224,16 @@ export function throwOrigin(s,previous) {
   if(!cue || !['riichi','discard'].includes(cue.kind)) return;
   const me=cue.wind===s.board.wind;
   const pos=(cue.wind-s.board.wind+s.size)%s.size;
-  const where=me?'.pick.selected .tile,.pick.drawn .tile':
-    '.backs.'+(s.size===2?'top':['bottom','rightSeat','top','leftSeat'][pos]);
-  const el=view.querySelector(where)??view.querySelector(me?'.rack':'.chair.active');
+  let el;
+  if (me) {
+    // A timeout can discard a different tile from the one still selected.
+    const held=cue.tile.includes('_')?'.pick.drawn':'.pick:not(.drawn)';
+    const candidates=[...view.querySelectorAll(held+' .tile')].filter(t=>t.dataset.face===cue.tile.slice(0,2));
+    el=candidates.find(t=>t.parentElement.classList.contains('selected'))??candidates[0]??view.querySelector('.rack');
+  } else {
+    const dir=s.size===2?'top':['bottom','rightSeat','top','leftSeat'][pos];
+    el=view.querySelector('.backs.'+dir)??view.querySelector('.chair.'+dir);
+  }
   if(!el) return;
   const r=el.getBoundingClientRect();
   return {x:r.left+r.width/2,y:r.top+r.height/2,width:el.classList.contains('tile')?r.width:0};
@@ -233,8 +247,12 @@ export function showTable(element,s,previous,origin) {
   const reacting=s.board.turn?.options.some(o=>o.kind==='pass');
   const target=view.querySelector('.latest');
   const toss=cue && (cue.kind==='riichi'||cue.kind==='discard');
+  // A kan and its new indicator can arrive together under a single revision.
+  const before=previous?.board;
+  const flip=anim && cue && cue.kind!=='deal' && !s.board.outcome && before &&
+    s.board.serial===before.serial+1 && s.board.indicators.length>before.indicators.length;
   const incoming=!!s.board.draw && (!previous?.board?.draw||previous.board.serial!==s.board.serial);
-  if (gpu) gpu.mount(view,anim?{toss,origin,deal:cue?.kind==='deal',incoming}:undefined);
+  if (gpu) gpu.mount(view,anim?{toss,origin,deal:cue?.kind==='deal',incoming,flip}:undefined);
   else if (!s.board.outcome) openGPU(anim && cue?.kind==='deal');
   if(!cue||document.hidden) return;
   if (target && toss && anim) {
@@ -242,9 +260,11 @@ export function showTable(element,s,previous,origin) {
     blossom(target,cue.kind==='riichi');
   }
   if (!gpu && anim && incoming) view.classList.add('arrive');
-  if (cue.kind==='indicator' && anim) view.querySelector('.indicator')?.classList.add('flip');
-  if (cue.kind==='riichi' && anim) view.querySelector(`.chair[data-wind="${cue.wind}"]`)?.classList.add('declared');
-  if (cue.kind!=='discard' && cue.kind!=='drawTile') banner(cue,s,!anim||reacting);
+  if (flip) view.querySelector('.indicator').classList.add('flip');
+  const announcement=cue.declaration!=null?{kind:'riichi',wind:cue.declaration}:cue;
+  if (announcement.kind==='riichi' && anim)
+    view.querySelector(`.chair[data-wind="${announcement.wind}"]`)?.classList.add('declared');
+  if (announcement.kind!=='discard' && announcement.kind!=='drawTile') banner(announcement,s,!anim||reacting);
 }
 export function selectTile(rebuild) {
   if(!gpu) return;

@@ -79,6 +79,21 @@ function paint(t, path, glyph) {
 const types = ['m','p','s','z'].flatMap(s=>[...(s==='z'?'1234567':'1234567890')].map(n=>s+n));
 export const faceIndex = new Map(types.map((t,i)=>[t,i]));
 
+// Red and ordinary fives are the same rank. Never equate a concealed tile
+// with a face or treat the white dragon (z5) as a suited five.
+export function matchingFaces(value) {
+  const face=value?.slice(0,2);
+  if(!faceIndex.has(face)) return [];
+  return face[0]!=='z' && digit(face)===5 ? [face[0]+'5',face[0]+'0'] : [face];
+}
+
+export function markPublic(root,value) {
+  for (const old of root.querySelectorAll('.tile.matching')) old.classList.remove('matching');
+  for (const face of matchingFaces(value)) {
+    for (const el of root.querySelectorAll(`.tile[data-face="${face}"]`)) el.classList.add('matching');
+  }
+}
+
 export function makeAtlas() {
   const canvas=document.createElement('canvas');
   canvas.width=768; canvas.height=640;

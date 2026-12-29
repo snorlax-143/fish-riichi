@@ -1,6 +1,6 @@
 // A single bevelled solid, instanced for all visible tiles. The DOM owns hit
 // testing, orientation and layout. There is no scene graph or idle render loop.
-import { faceIndex, makeAtlas } from './tiles.mjs';
+import { faceIndex, makeAtlas, matchingFaces } from './tiles.mjs';
 
 const vertex=`#version 300 es
 precision highp float;
@@ -12,6 +12,7 @@ layout(location=4) in vec4 style;
 layout(location=5) in vec4 flight;
 uniform vec2 extent;
 uniform float elapsed;
+uniform ivec2 matching;
 out vec2 uv;
 out vec3 N;
 flat out int face;
@@ -24,9 +25,10 @@ void main() {
   // A short ballistic hop with a small contact recoil; the shadow follows
   // the horizontal trajectory independently of the tile's height.
   float jump=4.*t*q;
-  float a=style.y+q*(flight.x>0.?-.16:.16);
+  bool flip=(int(style.z)&128)>0;
+  float a=style.y+(flip?0.:q*(flight.x>0.?-.16:.16));
   mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));
-  float pitch=q*(style.w<1.?.98:.39)+jump*.12;
+  float pitch=flip?0.:q*(style.w<1.?.98:.39)+jump*.12;
   vec3 p=point*vec3(box.zw,box.z)*mix(1.,style.w,q*q);
   vec3 n=normal;
   vec2 shift=flight.xy*q*q;
@@ -37,17 +39,24 @@ void main() {
     mat2 tilt=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch));
     p.yz=tilt*p.yz;
     n.yz=tilt*n.yz;
+    if (flip) {
+      float angle=1.54*q*q;
+      mat2 roll=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+      p.xz=roll*p.xz;
+      n.xz=roll*n.xz;
+    }
     p.xy=R*p.xy;
     n.xy=R*n.xy;
     // Shallow oblique camera. Most of the face stays square for small glyphs.
     vec2 view=vec2((.5-box.x/extent.x)*.23,box.y>extent.y*.82?.36:.245);
-    pixel+=p.xy-view*p.z-vec2(0.,jump*box.z*.60);
+    pixel+=p.xy-view*p.z-vec2(0.,jump*box.z*(flip?.13:.60));
   }
   gl_Position=vec4(pixel/extent*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
   uv=point.xy+.5;
   N=n;
   face=int(style.x);
   flags=int(style.z);
+  if ((flags&32)>0 && (face==matching.x || face==matching.y)) flags|=64;
   part=int(material);
   progress=t;
 }`;
@@ -66,6 +75,7 @@ out vec4 outColor;
 void main() {
   bool highlight=(flags&1)>0;
   bool selected=(flags&2)>0;
+  bool same=(flags&64)>0;
   bool back=face<0;
   if (part<0) {
     vec2 d=abs(uv-.5)-vec2(.385,.39);
@@ -73,7 +83,8 @@ void main() {
     float ao=1.-smoothstep(.005,.211,edge);
     vec3 shadow=vec3(.012,.038,.083);
     if (highlight||selected) shadow=vec3(.99,.56,.095);
-    outColor=vec4(shadow,ao*((highlight||selected)?.94:.59)*(.6+.4*progress));
+    if (same) shadow=vec3(.16,.96,.91);
+    outColor=vec4(shadow,ao*((highlight||selected||same)?.94:.59)*(.6+.4*progress));
     return;
   }
   vec3 light=normalize(vec3(-.44,-.68,.72));
@@ -83,6 +94,7 @@ void main() {
   vec3 gold=vec3(1.,.716,.275);
   vec3 border=vec3(.25,.65,.71);
   if ((flags&4)>0) base=vec3(1.,.916,.793);
+  if (same) base=vec3(.58,1.,.91);
   if (highlight) base=vec3(1.,.855,.46);
   if (selected) base=vec3(1.,.936,.675);
   vec3 c=base;
@@ -93,6 +105,7 @@ void main() {
     if(k>.51) c=vec3(1.,1.,.983);
     else if(k<-.18) c*=vec3(.93,.91,.88);
     if(selected||highlight) c=gold;
+    if(same) c=vec3(.04,.82,.79);
   }
   if (part==3) {
     if (back) {
@@ -108,6 +121,10 @@ void main() {
       c+=vec3(.008,.012,.027)*step(uv.y+uv.x*.32,.50);
       if (k<.54) c*=.94;
       c=mix(c,paint.rgb,paint.a);
+      if ((flags&128)>0) {
+        float shine=1.-smoothstep(0.,.21,abs(uv.x+.23*uv.y-2.2*progress+.52));
+        c=mix(c,vec3(1.,.89,.49),shine*.62);
+      }
       if ((flags&8)>0) {
         c=mix(c,vec3(.07,.23,.30),.39);
         if(abs(uv.y-.5)<.043) c=vec3(.52,.12,.085);
@@ -208,6 +225,7 @@ export function porcelain(onFailure) {
     throw error;
   }
   const extent=gl.getUniformLocation(prog,'extent'),elapsed=gl.getUniformLocation(prog,'elapsed');
+  const matching=gl.getUniformLocation(prog,'matching');
   let view,count=0,handle=0,start=0,duration=0,disposed=false;
   let width=0,height=0,assets=[],handStart=0;
   const changed=new ResizeObserver(()=> {
@@ -240,7 +258,9 @@ export function porcelain(onFailure) {
     const angle=seat?.contains('melds') && dir!==2 ? 0 : dir;
     const rotation=angle+Number(el.classList.contains('sideways'));
     const face=back?-1:faceIndex.get(el.dataset.face);
-    const flags=(el.classList.contains('latest')?1:0)|(el.classList.contains('aka')?4:0)|(el.classList.contains('called')?8:0);
+    const publicFace=!back && !el.closest('.rack');
+    const flags=(el.classList.contains('latest')?1:0)|(el.classList.contains('aka')?4:0)|
+      (el.classList.contains('called')?8:0)|(publicFace?32:0);
     return {el,rotation,face,flags,dir};
   }
   function refresh(handOnly=false,anim) {
@@ -249,6 +269,10 @@ export function porcelain(onFailure) {
     if(!box.width||!box.height) return;
     if(handOnly && (box.width!==width||box.height!==height)) handOnly=false;
     const rackLive=!!view.querySelector('.pick:enabled');
+    // One uniform updates every visible copy, without re-reading river
+    // geometry or uploading their instance buffers when changing selection.
+    const ranks=matchingFaces(view.querySelector('.pick.selected .tile')?.dataset.face);
+    gl.uniform2i(matching,faceIndex.get(ranks[0])??-2,faceIndex.get(ranks[1])??-2);
     if(!handOnly){
       width=box.width;height=box.height;
       const factor=Math.min(Math.max(devicePixelRatio||1,1.36),2,Math.sqrt(pixelLimit/(width*height)));
@@ -260,6 +284,7 @@ export function porcelain(onFailure) {
       gl.uniform2f(extent,width,height);
     }
     const from=handOnly?handStart:0;
+    const reveal=anim?.flip?view.querySelector('.indicator .tile:last-child'):null;
     if(anim) {start=performance.now();duration=0;}
     for(let i=from;i<count;i++) {
       const {el,rotation,face,flags,dir}=assets[i],rect=el.getBoundingClientRect();
@@ -274,7 +299,10 @@ export function porcelain(onFailure) {
       data[pos+4]=face;data[pos+5]=rotation*Math.PI/2;
       data[pos+6]=flags|(selected?2:0)|(dim?16:0);
       let dx=0,dy=0,delay=0,ms=0,scale=1;
-      if (anim?.toss && flags&1) {
+      if (el===reveal) {
+        data[pos+6]+=128;
+        ms=365;
+      } else if (anim?.toss && flags&1) {
         const distance=Math.min(width*.23,180);
         dx=[0,-1,0,1][dir]*distance;
         dy=[1,0,-1,0][dir]*distance*.74;

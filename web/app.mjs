@@ -1,4 +1,4 @@
-import { label, tile, winds, meld } from './tiles.mjs';
+import { label, tile, winds, meld, markPublic } from './tiles.mjs';
 import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin } from './scene.mjs';
 import { seatStore } from './seat.mjs';
 
@@ -227,6 +227,7 @@ function inspectRiver(who,p,latest,duel) {
     ${p.melds.length?`<div class="openSets">副露 ${p.melds.map(meld).join('')}</div>`:''}
     <p class="legend">横置为立直宣言，划线的牌已被鸣走。</p>
     ${el('controls')?.querySelector('.clock')?'<p class="reviewTime">对局仍在计时　<b class="clock"></b></p>':''}`;
+  if (selection!=null) markPublic(inspection,state.board.tiles[selection]);
   tick();
   inspection.showModal();
 }
@@ -333,6 +334,7 @@ function displayTable(snapshot, previous) {
   if (inspection.open) inspection.close();
   const origin=throwOrigin(snapshot,previous);
   screen.innerHTML=play(snapshot);
+  if (selection!=null) markPublic(screen.querySelector('.felt'),snapshot.board.tiles[selection]);
   const {seats,size,board:{players,events,outcome}}=snapshot;
   if (!outcome) screen.querySelector('.felt').onclick=event=>{
     const target=event.target.closest('.inspectSeat,.river .tile');
@@ -366,6 +368,7 @@ function refreshChoice(picked) {
     el('controls').innerHTML=controls(b);
     tick();
   }
+  markPublic(screen.querySelector('.felt'),b.tiles[selection]);
   selectTile(!picked);
 }
 

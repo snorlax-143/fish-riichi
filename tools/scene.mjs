@@ -111,17 +111,17 @@ try {
       return draw.apply(this,args);
     };
   });
+  // Listen before navigation and include the CSS background which is only
+  // requested after asynchronous seat recovery. Count repeated responses too.
+  let homeBytes=0;
+  const countBytes=r=>{homeBytes+=Number(r.headers()['content-length']);};
+  page.on('response',countBytes);
+  const backdrop=page.waitForResponse(base+'harbor.webp');
   await page.goto(base);
   await page.locator('#entry').waitFor();
   await page.evaluate(()=>document.fonts.ready);
-  // Wait for the CSS background requested after seat recovery. Counting just
-  // the resources available at load misses most of the first visit.
-  await page.waitForFunction(()=>performance.getEntriesByType('resource')
-    .some(r=>r.name.endsWith('/harbor.webp') && r.encodedBodySize>0));
-  // Count what this browser actually requested, including any newly added imports.
-  const homeBytes=await page.evaluate(()=>performance.getEntries()
-    .filter(r=>r.entryType==='navigation'||r.entryType==='resource')
-    .reduce((sum,r)=>sum+r.encodedBodySize,0));
+  await (await backdrop).finished();
+  page.off('response',countBytes);
   assert(homeBytes>0 && homeBytes<300*1024,'home transfer budget exceeded: '+homeBytes);
   assert(!requests.has('porcelain.mjs')&&!requests.has('pond.webp')&&!requests.has('portraits.webp')&&!requests.has('seats.webp'));
   // A two-core CI worker would otherwise pick the lightweight mode by design.
@@ -345,6 +345,65 @@ try {
     await resize(width,height);
     await checkLayout(page);
   }
+  await resize(390,844);
+  const b=state.board;
+  b.players[2].discards[0]='s5';
+  b.players[3].melds=['s45-6'];
+  b.indicators=['p4'];
+  for(const n of [11,10,7,8]) {
+    b.players[0].melds=n>8?['z111+']:['z111+','m123-'];
+    b.tiles='m3 m4 p4 p5 p6 s0 s6 s7 s8 z3 z3'.split(' ').slice(0,n);
+    b.draw=n===11||n===8?b.tiles.at(-1):null;
+    b.turn={id:'own',deadline:state.now+67000,options:b.tiles.map((tile,i)=>
+      ({kind:'discard',tile,drawn:!!b.draw && i===n-1,id:String(i)}))};
+    await page.goto(base);
+    await page.locator('.pick:enabled').first().waitFor();
+    const rows=await page.locator('.pick').evaluateAll(tiles=>{
+      const counts=new Map();
+      for(const tile of tiles) {
+        const row=tile.getBoundingClientRect().top;
+        counts.set(row,(counts.get(row)??0)+1);
+      }
+      return [...counts.values()];
+    });
+    assert.deepEqual(rows,[Math.ceil(n/2),Math.floor(n/2)],'unbalanced hand after a meld');
+    await checkLayout(page);
+  }
+  await page.locator('.pick [data-face=s0]').click();
+  assert.equal(await page.locator('.river .matching,.melds .matching').count(),2);
+  assert.equal(await page.locator('.rack .matching,.backs .matching').count(),0);
+  await shot('matching-lite');
+  await page.locator('.chair.top .inspectSeat').click();
+  assert.equal(await page.locator('#inspection .matching[data-face=s5]').count(),1);
+  await page.locator('#inspection button').click();
+  await settings(()=>page.locator('.quality label:has([value=fine])').click());
+  await page.locator('.painted').waitFor();
+  await shot('matching-webgl');
+  await page.locator('.pick[data-index="2"]').click();
+  assert.equal(await page.locator('.matching[data-face=s5]').count(),0);
+  assert.equal(await page.locator('.indicator .matching[data-face=p4]').count(),1);
+  assert.equal(await page.locator('.confirm').getAttribute('data-id'),'2');
+  // Deliver the kan and indicator in one update as the referee does. The
+  // shader must reveal the new face even while the banner announces the kan.
+  state.revision++; b.serial++;
+  b.events.push({kind:'meld',wind:1,meld:'z7777'},{kind:'indicator',tile:'m2'});
+  b.players[1].melds.push('z7777');
+  b.indicators.push('m2');
+  b.turn=null; b.draw=null; b.tiles.pop();
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.locator('.painted .indicator.flip [data-face=m2]').waitFor({state:'attached'});
+  assert.equal(await page.locator('.matching').count(),0);
+  assert.equal(await page.locator('.melds .back').count(),2);
+  await page.waitForFunction(()=>!document.querySelector('.banner'));
+  await shot('kan');
+  state.revision++; b.serial++;
+  b.events.push({kind:'discard',wind:2,tile:'m7_*'},{kind:'discard',wind:3,tile:'p6_',autoRiichi:true});
+  b.players[2].discards.push('m7_*');
+  b.players[3].discards.push('p6_');
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.locator('.chair.top.declared').waitFor();
+  assert.equal(await page.locator('.river.leftSeat .latest[data-face=p6]').count(),1);
+  assert.match(await page.locator('.current').innerText(),/北家摸切 六筒/);
   assert.deepEqual(errors,[]);
   console.log('PASS • '+sizes.length+' viewports, home '+homeBytes+' B, custom clocks, seat preference, hand visibility, isolated preview, WebGL, context loss, SVG and reduced motion');
 } catch(error) {

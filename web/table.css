@@ -286,6 +286,8 @@ body[data-phase=playing] #world{opacity:.24;inset:-1px;
 .river.top{--r:180deg}.river.rightSeat{--r:-90deg;--distance:8.88cqw}.river.leftSeat{--r:90deg;--distance:8.88cqw}
 .river.long{--w:1.94cqw;width:14cqw}.river.packed{--w:1.46cqw;width:11.4cqw}
 .river .latest{background:#ffe195;outline:1px solid #ffa13e;box-shadow:0 0 .85cqw #ffb434ed;z-index:2}
+.tile.matching{outline:1px solid #39fbea;box-shadow:0 0 .36em #41e0d4c4,inset 0 0 0 1px #05c2b1}
+.tile.matching:not(.latest){background:linear-gradient(135deg,#c7fff1,#73efe1);border-color:#e9fffb}
 .riverRow{display:flex;gap:.175cqw;padding-bottom:.37cqw}
 .riverRow .tile,.melds .tile{border-width:.5px}
 .melds{--w:2.12cqw;display:flex;flex-wrap:wrap;max-width:22.5cqw;justify-content:flex-end;gap:.68cqw}
@@ -437,7 +439,9 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
 @keyframes gloss{from{transform:translateX(-94%)}to{transform:translateX(94%)}}
 .tableView:not(.painted) .land{animation:land .26s ease-out both}
 .arrive:not(.painted) .pick.drawn{animation:arrive .21s ease-out}
-.indicator.flip .tile:last-child{animation:flip .32s ease-out}
+.tableView:not(.painted) .indicator.flip .tile:last-child{animation:flip .34s ease-out}
+.indicator.flip{animation:dora .69s ease-out}
+@keyframes dora{25%{border-color:#fff5bc;box-shadow:inset 0 0 1cqw #ffca6044,0 0 1.4cqw #ffc3598c}}
 @keyframes land{0%{translate:0 4cqw;scale:1.16}78%{translate:0 -.2cqw;scale:1.02}100%{translate:0;scale:1}}
 @keyframes arrive{from{translate:2cqw -2cqw;opacity:.4}to{translate:0;opacity:1}}
 @keyframes flip{from{transform:rotateY(92deg)}to{transform:rotateY(0)}}
@@ -650,12 +654,17 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
 /* Preserve the hand's reading order and the isolated draw on tall phones. */
 @media(max-width:560px) and (max-aspect-ratio:1/2) and (min-height:695px){
   .wideHand .tableView{--hand:40.3cqw}
-  .wideHand .rack:has(.pick:nth-child(8)){
+  .wideHand .rack:has(.pick:nth-child(7)){
     margin-inline:auto;width:88cqw;--w:11.42cqw;gap:3.9cqw .65cqw;flex-wrap:wrap;
     padding:2cqw 0 3.15cqw
   }
-  .wideHand .rack:has(.pick:nth-child(8)) .pick.selected{transform:translateY(-1.9cqw)}
-  .wideHand .rack:not(:has(.pick:nth-child(8))){--w:11.42cqw;gap:.65cqw}
+  /* A meld removes three spaces. Keep both rows balanced as a player draws
+     and discards, with a gap before the last tile when it came from the wall. */
+  .wideHand .rack:has(.pick:nth-child(11):last-child){width:75cqw}
+  .wideHand .rack:has(.pick:nth-child(10):last-child){width:63cqw}
+  .wideHand .rack:has(.pick:nth-child(7)):not(:has(.pick:nth-child(9))){width:53cqw}
+  .wideHand .rack:has(.pick:nth-child(7)) .pick.selected{transform:translateY(-1.9cqw)}
+  .wideHand .rack:not(:has(.pick:nth-child(7))){--w:11.42cqw;gap:.65cqw}
 }
 .controls .clock{display:inline-flex;align-items:center;gap:.46em;white-space:nowrap}
 .controls .clock:before{content:"";width:1.23em;height:1.23em;border-radius:50%;
