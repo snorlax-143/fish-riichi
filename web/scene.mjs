@@ -1,4 +1,4 @@
-import { winds } from './tiles.mjs';
+import { winds, meld } from './tiles.mjs';
 
 let view, gpu, opening, portraits, failed=false, mode, quiet, plain, wideHand, motion;
 const id=name=>document.getElementById(name);
@@ -131,6 +131,12 @@ export function setupScene() {
   update();
 }
 
+// Local showcase snapshots and older servers only provide a seat number.
+export function faceClass(person,seat) {
+  const id=person?.portrait;
+  return 'face'+(Number.isInteger(id) && id>=0 && id<4 ? id : seat);
+}
+
 export function callName(meld) {
   const ranks=meld.match(/\d/g).map(x=>+x||5);
   return ranks.length===4?'杠':ranks.every(v=>v===ranks[0])?'碰':'吃';
@@ -197,12 +203,16 @@ function banner(cue,s,compact) {
   tag.className='banner '+(compact?'calm':big?'cut':cue.kind==='deal'?'deal':'call');
   tag.dataset.cue=cue.kind;
   tag.setAttribute('aria-hidden','true');
-  if(big && !compact) {
+  const showMeld=cue.kind==='meld' && !compact;
+  if((big && !compact) || showMeld) {
     const face=document.createElement('i');
-    face.className='shot face'+player.seat;
+    face.className=(big?'shot ':'portrait ')+faceClass(s.seats[player.seat],player.seat);
+    tag.append(face);
+  }
+  if(big && !compact) {
     const crest=document.createElement('i');
     crest.className='crest';
-    tag.append(face,crest);
+    tag.append(crest);
     if (b.outcome) view.classList.add('victory');
   }
   const text=document.createElement('strong');
@@ -213,6 +223,9 @@ function banner(cue,s,compact) {
     caption.textContent=winds[cue.wind]+'家  ·  '+s.seats[player.seat].name;
     tag.append(caption);
   }
+  // Reuse the public meld renderer, including red fives, sideways calls
+  // and both concealed ends of an ankan. Never read another hand here.
+  if(showMeld) tag.insertAdjacentHTML('beforeend',meld(cue.meld));
   tag.addEventListener('animationend',e=>{if(e.target===tag)tag.remove();});
   view.append(tag);
 }

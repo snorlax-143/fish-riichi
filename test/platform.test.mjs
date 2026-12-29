@@ -62,6 +62,31 @@ test('the host sets clocks before start, changing them requires renewed consent 
   }
 });
 
+test('portraits stay with the same participant through departure, admission, shuffle and reload',t=>{
+  const p=opened(t), h=p.create({name:'灯里',portrait:3});
+  const {code}=h.state;
+  const faces=state=>Object.fromEntries(state.seats.map(s=>[s.name,s.portrait]));
+  const view=()=>p.state(code,h.token);
+  const first=sit(p,h,'白川');
+  const second=sit(p,h,'夏橙');
+  sit(p,h,'紫苑');
+  const original={灯里:0,白川:1,夏橙:2,紫苑:3};
+  assert.deepEqual(faces(view()),original);
+  // Simulate a lobby created before portraits were assigned by the server.
+  const legacy=p.load(code);
+  for(const seat of legacy.seats)delete seat.portrait;
+  p.db.prepare('UPDATE rooms SET body=? WHERE code=?').run(JSON.stringify(legacy),code);
+  p.command(code,first.token,{op:'leave'});
+  assert.deepEqual(faces(view()),{灯里:0,夏橙:2,紫苑:3});
+  const replacement=sit(p,h,'海灯');
+  const ready={灯里:0,海灯:1,夏橙:2,紫苑:3};
+  assert.deepEqual(faces(view()),ready);
+  const started=p.command(code,h.token,{op:'start'}).state;
+  assert.deepEqual(faces(started),ready);
+  assert.deepEqual(faces(p.state(code,second.token)),ready);
+  assert.deepEqual(faces(p.state(code,replacement.token)),ready);
+});
+
 test('no automatic players, host approval required, four distinct ready seats',t=>{
   let now=0;
   const p=opened(t,{clock:()=>now});

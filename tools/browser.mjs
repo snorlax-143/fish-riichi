@@ -65,6 +65,25 @@ try {
     await p.getByText('取消准备',{exact:true}).waitFor();
   }
   await host.locator('[data-op=start]:enabled').waitFor();
+  const portraits=await host.locator('.occupied').evaluateAll(rows=>Object.fromEntries(rows.map(r=>
+    [r.querySelector('b').textContent,r.querySelector('.portrait').className])));
+  assert.equal(new Set(Object.values(portraits)).size,4);
+  // Test the full host view. Other seats have fewer controls.
+  for(const [width,height] of [[320,568],[390,844],[667,375],[844,390],[768,1024],[1024,600]]) {
+    await host.setViewportSize({width,height});
+    const view=await host.locator('.lobby').evaluate(panel=>({
+      fits:document.documentElement.scrollWidth<=innerWidth+1 &&
+        Array.from(panel.querySelectorAll('button,.occupied')).every(el=>{
+          const r=el.getBoundingClientRect();
+          return r.top>=0 && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1;
+        }),
+      panelTop:panel.getBoundingClientRect().top,
+    }));
+    assert(view.fits,'four ready seats and start button should fit at '+width+'x'+height);
+    if(height>=800 && height>width) assert(view.panelTop>=height*.24,'lobby covers key art at '+width);
+    await shot(host,'lobby-'+width);
+  }
+  await host.setViewportSize(screens[0]);
   await shot(host,'lobby');
   await button(host,'start').click();
   await Promise.all(pages.map(p=>phase(p,'playing')));
@@ -77,6 +96,9 @@ try {
   assert.equal(await dealer.locator('.rack').innerHTML(), before);
   for (const p of pages) {
     assert.equal(await p.locator('.chair').count(),4);
+    const after=await p.locator('.chair').evaluateAll(rows=>Object.fromEntries(rows.map(r=>
+      [r.querySelector('.player>div').title,r.querySelector('.portrait').className])));
+    assert.deepEqual(after,portraits,'starting or reconnecting changed a player portrait');
     await p.locator('.rack').waitFor();
     const overflow=await p.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth);
     assert(overflow<=1, 'page wider than viewport by '+overflow);

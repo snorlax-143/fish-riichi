@@ -21,14 +21,22 @@ flat out int part;
 out float progress;
 void main() {
   float t=flight.w>0.?clamp((elapsed-flight.z)/max(1.,flight.w),0.,1.):1.;
-  float q=1.-t;
+  bool tossed=(int(style.z)&1)>0 && flight.w>0.;
+  float u=tossed?min(1.,t*1.18):t;
+  float q=1.-u;
   // A short ballistic hop with a small contact recoil; the shadow follows
   // the horizontal trajectory independently of the tile's height.
-  float jump=4.*t*q;
+  float jump=4.*u*q;
+  if(tossed) {
+    float rebound=max(0.,t*1.18-1.)/.18;
+    jump+=.32*rebound*(1.-rebound);
+  }
   bool flip=(int(style.z)&128)>0;
-  float a=style.y+(flip?0.:q*(flight.x>0.?-.16:.16));
+  float a=style.y+(flip?0.:(tossed?jump:q)*(flight.x>0.?-.16:.16));
+  // A declaration leaves the rack upright and lands sideways.
+  if ((int(style.z)&256)>0) a-=1.57079633*(1.-smoothstep(.03,.93,u));
   mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));
-  float pitch=flip?0.:q*(style.w<1.?.98:.39)+jump*.12;
+  float pitch=flip?0.:q*(style.w<1.?1.04:tossed?0.:.39)+jump*(tossed?.41:.12);
   vec3 p=point*vec3(box.zw,box.z)*mix(1.,style.w,q*q);
   vec3 n=normal;
   vec2 shift=flight.xy*q*q;
@@ -90,40 +98,52 @@ void main() {
   vec3 light=normalize(vec3(-.44,-.68,.72));
   float k=dot(normalize(N),light);
   float band=k>.70?1.:k>.27?.90:k>-.24?.77:.62;
-  vec3 base=vec3(1.,.977,.907);
+  vec3 base=vec3(1.,.971,.895);
   vec3 gold=vec3(1.,.716,.275);
-  vec3 border=vec3(.25,.65,.71);
+  vec3 border=vec3(.12,.64,.69);
   if ((flags&4)>0) base=vec3(1.,.916,.793);
   if (same) base=vec3(.58,1.,.91);
   if (highlight) base=vec3(1.,.855,.46);
   if (selected) base=vec3(1.,.936,.675);
   vec3 c=base;
   if (part==0) c=(back?base:(selected||highlight?gold:border))*band;
-  if (part==1) c=(back?gold:mix(base,vec3(.64,.73,.82),.20))*band;
+  if (part==1) c=(back?gold:mix(base,vec3(.68,.79,.90),.20))*(.20+.80*band);
   if (part==2) {
     c=(back?gold:base)*(.77+.23*band);
     if(k>.51) c=vec3(1.,1.,.983);
-    else if(k<-.18) c*=vec3(.93,.91,.88);
+    else if(k<-.18) c*=vec3(.91,.86,.80);
     if(selected||highlight) c=gold;
     if(same) c=vec3(.04,.82,.79);
   }
   if (part==3) {
     if (back) {
-      c=mix(vec3(.93,.49,.147),vec3(1.,.84,.43),1.-uv.y);
+      c=mix(vec3(.90,.41,.12),vec3(1.,.82,.40),1.-uv.y);
+      if(uv.y+.55*uv.x<.58) c+=vec3(.04,.09,.13);
       vec2 p=abs(uv-.5);
       float frame=max(p.x,p.y);
-      if(frame>.36 && frame<.41) c=vec3(.995,.934,.64);
-      if(p.x*1.4+p.y<.16) c=vec3(1.,.92,.67);
+      if(frame>.355 && frame<.41) c=vec3(.995,.934,.64);
+      if(p.x*1.3+p.y<.214) c=vec3(1.,.96,.73);
+      if(p.x+p.y<.077) c=vec3(.88,.36,.10);
     } else {
       vec2 cell=vec2(float(face%8),float(face/8));
       vec2 coord=(cell+clamp(uv,vec2(.025),vec2(.975)))/vec2(8.,5.);
       vec4 paint=texture(ink,coord,-.48);
-      c+=vec3(.008,.012,.027)*step(uv.y+uv.x*.32,.50);
+      float facet=uv.y+uv.x*.49;
+      c+=vec3(.008,.019,.045)*step(facet,.62);
+      c-=vec3(.008,.023,.039)*step(1.19,facet);
       if (k<.54) c*=.94;
       c=mix(c,paint.rgb,paint.a);
-      if ((flags&128)>0) {
-        float shine=1.-smoothstep(0.,.21,abs(uv.x+.23*uv.y-2.2*progress+.52));
-        c=mix(c,vec3(1.,.89,.49),shine*.62);
+      // A fine engraved lip on the player's large tiles. Use the gradient
+      // of the existing ink sample, with no separate normal map or lookup.
+      if ((flags&32)==0) {
+        float pigment=paint.a*(1.-dot(paint.rgb,vec3(.25,.55,.20)));
+        float rim=clamp(.55*dFdx(pigment)-dFdy(pigment),-.53,.53);
+        c-=rim*vec3(.19,.21,.23);
+      }
+      if ((flags&128)>0 || (highlight && progress<1.)) {
+        float d=abs(uv.x+.23*uv.y-2.2*progress+.52);
+        float shine=.36*(1.-smoothstep(.025,.21,d))+.29*(1.-smoothstep(.018,.058,d));
+        c=mix(c,vec3(1.,.95,.72),shine);
       }
       if ((flags&8)>0) {
         c=mix(c,vec3(.07,.23,.30),.39);
@@ -227,7 +247,7 @@ export function porcelain(onFailure) {
   const extent=gl.getUniformLocation(prog,'extent'),elapsed=gl.getUniformLocation(prog,'elapsed');
   const matching=gl.getUniformLocation(prog,'matching');
   let view,count=0,handle=0,start=0,duration=0,disposed=false;
-  let width=0,height=0,assets=[],handStart=0;
+  let width=0,height=0,assets=[],handStart=0,handEnd=0;
   const changed=new ResizeObserver(()=> {
     if (view && !disposed && (view.offsetWidth!==Math.round(width) || view.offsetHeight!==Math.round(height))) refresh();
   });
@@ -283,12 +303,12 @@ export function porcelain(onFailure) {
       }
       gl.uniform2f(extent,width,height);
     }
-    const from=handOnly?handStart:0;
+    const from=handOnly?handStart:0, end=handOnly?handEnd:count;
     const reveal=anim?.flip?view.querySelector('.indicator .tile:last-child'):null;
     if(anim) {start=performance.now();duration=0;}
-    for(let i=from;i<count;i++) {
+    for(let i=from;i<end;i++) {
       const {el,rotation,face,flags,dir}=assets[i],rect=el.getBoundingClientRect();
-      const pick=el.parentElement,hand=i>=handStart;
+      const pick=el.parentElement,hand=i>=handStart && i<handEnd;
       const selected=hand && pick.classList.contains('selected');
       const dim=hand && rackLive && pick.disabled;
       const pos=i*stride;
@@ -311,7 +331,8 @@ export function porcelain(onFailure) {
           dy=anim.origin.y-rect.top-rect.height*.5;
           scale=anim.origin.width?Math.min(2.6,anim.origin.width/data[pos+2]):.84;
         }
-        ms=276;
+        if (rotation!==dir) data[pos+6]|=256;
+        ms=316;
       } else if (hand && anim?.deal) {
         dy=rect.height*.76;delay=(i-handStart)*19;ms=215;
       } else if(hand && anim?.incoming && pick.classList.contains('drawn')) {
@@ -320,7 +341,7 @@ export function porcelain(onFailure) {
       data[pos+7]=scale;data[pos+8]=dx;data[pos+9]=dy;data[pos+10]=delay;data[pos+11]=ms;
       duration=Math.max(duration,delay+ms);
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER,from*stride*4,data,from*stride,(count-from)*stride);
+    gl.bufferSubData(gl.ARRAY_BUFFER,from*stride*4,data,from*stride,(end-from)*stride);
     if(handle) cancelAnimationFrame(handle);
     render(performance.now());
   }
@@ -338,9 +359,18 @@ export function porcelain(onFailure) {
     }
     view.append(canvas);
     view.classList.add('painted');
-    for(const el of view.querySelectorAll('.river .tile,.indicator .tile,.melds .tile,.backs i')) assets.push(readNode(el));
+    // Painter's order keeps the airborne tile above the hand without a
+    // depth attachment or an extra draw. Hand-only uploads skip that tile.
+    let airborne;
+    for(const el of view.querySelectorAll('.river .tile,.indicator .tile,.melds .tile,.backs i')){
+      const item=readNode(el);
+      if (anim?.toss && (item.flags&1)) airborne=item;
+      else assets.push(item);
+    }
     handStart=assets.length;
     for(const el of view.querySelectorAll('.rack .tile')) assets.push(readNode(el));
+    handEnd=assets.length;
+    if(airborne) assets.push(airborne);
     count=assets.length;
     if (count>capacity || assets.some(a=>a.face===undefined)) {onFailure();return;}
     changed.observe(view);

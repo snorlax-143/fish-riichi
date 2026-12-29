@@ -1,11 +1,11 @@
 import { label, tile, winds, meld, markPublic } from './tiles.mjs';
-import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin } from './scene.mjs';
+import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin, faceClass } from './scene.mjs';
 import { seatStore } from './seat.mjs';
 
 const el = id => document.getElementById(id);
 const screen = el('screen');
 const icon = name => '<svg class="icon" aria-hidden="true"><use href="#'+name+'"/></svg>';
-const portrait = seat => '<span aria-hidden="true" class="portrait face'+seat+'"></span>';
+const portrait = (person,seat) => '<span aria-hidden="true" class="portrait '+faceClass(person,seat)+'"></span>';
 let cinema, entryDraft={};
 const code = new URLSearchParams(location.search).get('room');
 const invitation = /^[1-9]\d{5}$/.test(code) ? code : '';
@@ -172,7 +172,7 @@ function lobby(s) {
     <div class="seats">${Array.from({length:s.size},(_,i)=>{
       const p=s.seats[i];
       if (!p) return '<div class="vacancy"><span>＋</span>等待入座</div>';
-      return `<div class="occupied ${p.ready?'ready':''}">${portrait(i)}
+      return `<div class="occupied ${p.ready?'ready':''}">${portrait(p,i)}
         <div><b>${identity(p)}</b><p>${i===0?'房主 · ':''}${p.id===s.me.id?'你 · ':''}${p.ready?'已准备':'未准备'}</p></div>
         ${s.host && i?action('remove','移出','link',false,p.id):''}</div>`;
     }).join('')}</div>
@@ -193,9 +193,10 @@ function lobby(s) {
 function finished(s) {
   const order = s.seats.map((p,i)=>({...p,seat:i,rank:s.final.rank[i], score:s.final.scores[i]})).sort((a,b)=>a.rank-b.rank);
   return `<div class="panel end"><div class="eyebrow">${format(s)} · ${s.code}</div>
-    <h1>终局排名</h1>${order.map(p=>`<div class="row request ${p.id===s.me.id?'mine':''}">
-    <b>${portrait(p.seat)} ${p.rank} 位　${identity(p)} ${p.id===s.me.id?'（你）':''}</b>
-    <strong>${num(p.score)} 点</strong></div>`).join('')}
+    <h1>终局排名</h1>${order.map(p=>`<div class="standing ${p.rank===1?'champion':''} ${p.id===s.me.id?'mine':''}">
+      <span class="place">${p.rank}<small> 位</small></span>${portrait(p,p.seat)}
+      <b>${identity(p)} ${p.id===s.me.id?'（你）':''}</b>
+      <strong>${num(p.score)} <small>点</small></strong></div>`).join('')}
     <div class="actions">${action('result','复制战报')}${reviewControl(s)}${action('home','返回雀室','primary')}</div></div>`;
 }
 
@@ -217,7 +218,7 @@ inspection.onclose=()=>{if(!inspection.open) inspection.replaceChildren();};
 function inspectRiver(who,p,latest,duel) {
   if (el('controls')?.querySelector('.urgent')) return toast('本轮操作时间即将结束，请先完成选择。');
   inspection.innerHTML=`<div class="inspectionHead">
-    ${portrait(p.seat)}<div><h2 id="riverTitle">${winds[p.wind]}家牌河 · ${p.discards.length} 张</h2>
+    ${portrait(who,p.seat)}<div><h2 id="riverTitle">${winds[p.wind]}家牌河 · ${p.discards.length} 张</h2>
     <p>${identity(who)}　${num(p.score)} 点</p></div>
     <form method="dialog"><button class="square" aria-label="关闭牌河">${icon('close')}</button></form>
     </div>
@@ -246,7 +247,7 @@ function resultPanel(s) {
     ${r.ura.length?'<div class="ura">里宝指示 '+r.ura.map(p=>tile(p)).join('')+'</div>':''}`;
   return `<section class="settle"><div class="scorePaper">
     <div class="resultHead ${r.type}">
-      ${draw?'':'<i aria-hidden="true" class="shot face'+winner.seat+'"></i>'}
+      ${draw?'':'<i aria-hidden="true" class="shot '+faceClass(who,winner.seat)+'"></i>'}
       <h2>${title}</h2>${draw?'':'<span>'+limitName(r)+'</span>'}
     </div>${detail}
     <div class="deltas">${r.delta.map((n,i)=>`<div class="${i===b.wind?'mine':''}">${winds[i]}家${i===b.wind?' · 你':''}
@@ -309,7 +310,7 @@ function play(s) {
     const backs=dir==='bottom'?'':'<div class="backs '+dir+'" aria-hidden="true">'
       + '<i></i>'.repeat(13 - 3*p.melds.length) + '</div>';
     return `${backs}<div data-wind="${p.wind}" class="chair ${dir} ${p.wind===b.activeWind?'active':''}">
-      ${portrait(p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${identity(who)}</div>
+      ${portrait(who,p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${identity(who)}</div>
       <strong>${num(p.score)}</strong>${p.riichi?' <small class="stick">立直</small>':''}</div>
       ${b.outcome?'':`<button type="button" class="inspectSeat" aria-haspopup="dialog" title="放大牌河" aria-label="查看${winds[p.wind]}家${escape(who.name)}的牌河"></button>`}</div>
       <div class="river ${dir}${density}" data-wind="${p.wind}">${river(p.discards,lastDiscard,duel?14:6)}</div>

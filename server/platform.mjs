@@ -35,8 +35,17 @@ function member({name, kind = 'human'}, token) {
   return {id: randomUUID(), key: digest(token), name, kind, ready: false, receipts: []};
 }
 
-function summary({id, name, kind, ready, fish}) {
-  return {id, name, kind, ready, ...(fish && {fish:true})};
+// A portrait belongs to a participant, not to their randomized seat or wind.
+// Reuse a free portrait after a departure. Share this path with web invites.
+function assignPortraits(seats) {
+  for (const player of seats) {
+    if (player.portrait != null) continue;
+    player.portrait=[0,1,2,3].find(i=>!seats.some(p=>p.portrait===i));
+  }
+}
+
+function summary({id, name, kind, ready, fish, portrait}) {
+  return {id, name, kind, ready, ...(fish && {fish:true}), ...(portrait!=null && {portrait})};
 }
 
 function identify(room, token) {
@@ -72,6 +81,7 @@ export class Platform {
   close() { this.db.close(); }
 
   persist(room, visible = true) {
+    if (room.phase==='lobby') assignPortraits(room.seats);
     if (room.game?.final) {
       // Drop the wall, concealed hands and internal reply buffers immediately.
       room.final = room.game.final;
@@ -97,6 +107,9 @@ export class Platform {
     const room = JSON.parse(row.body);
     room.size ??= 4; // persisted rooms from before the duel mode
     room.timing ??= standardTiming;
+    // Migrate legacy seats before the first removal or shuffle, even if
+    // their original lobby was opened on a previous release.
+    if (room.seats.some(p=>p.portrait==null)) assignPortraits(room.seats);
     if (room.phase === 'lobby' && room.fish?.until <= now) {
       releaseFish(room);
       this.persist(room);

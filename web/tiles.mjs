@@ -13,6 +13,18 @@ const patterns = {
   8: [-1.13,-.38,.38,1.13].flatMap(y=>[[-.74,y],[.74,y]]),
   9: [-1,0,1].flatMap(y=>[[-1,y],[0,y],[1,y]]),
 };
+// The bamboo suit has its own silhouettes: a triangle, two rows of three,
+// a single red stalk over six and a pair of mirrored chevrons.
+const trio=y=>[[-1,y],[0,y],[1,y]];
+const bamboo={
+  2:patterns[2],3:[[0,-.68],[-.74,.65],[.74,.65]],
+  4:[[-.74,-.68],[.74,-.68],[-.74,.68],[.74,.68]],
+  5:patterns[5],6:[...trio(-.68),...trio(.68)],
+  7:[[0,-1],...trio(0),...trio(1)],
+  8:[-1,1].flatMap(d=>[[-1.16,d*.67,d],[-.44,d*.67,-1.7*d],[.44,d*.67,1.7*d],[1.16,d*.67,-d]]),
+  9:patterns[9],
+};
+const round=x=>Math.round(100*x)/100;
 const digit = value=>+value[1] || 5;
 export function label(value) {
   if (value==='_') return '暗牌';
@@ -31,50 +43,72 @@ function color(n,k) {
 
 function paint(t, path, glyph) {
   const n=digit(t), aka=t[1]==='0';
-  const circle=(x,y,r)=>`M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
+  const circle=(x,y,r)=>{
+    r=round(r);
+    const arc=`a${r} ${r} 0 1 0 `;
+    return `M${round(x-r)} ${round(y)}${arc}${2*r} 0${arc}${-2*r} 0Z`;
+  };
   if (t[0]==='m') {
     glyph(cn[n],21,24,aka?red:ink);
     glyph('萬',43.5,24,red);
   } else if(t[0]==='z') {
     if(n===5) {
-      path(ink,'M5 6H31V43H5Z M8 9V40H28V9Z');
-      path('#3676a7','M5.5 6.4h25v1h-25ZM5.5 8h1v34h-1Z');
-      path(gold,'M18 6l2 1.5-2 1.5-2-1.5ZM18 40l2 1.5-2 1.5-2-1.5Z');
+      path(ink,'M5 5H31V44H5Z M9 9V40H27V9Z');
+      path('#38759d','M5.6 5.6h24.8v1H6.6v36.8h-1Z M8 8h20v33H8V8M9 9v31h18V9Z');
+      path(gold,'M18 5l3 2-3 2-3-2ZM18 40l3 2-3 2-3-2ZM5 24.5l2-3 2 3-2 3ZM27 24.5l2-3 2 3-2 3Z');
     } else glyph(n===6?'發':honors[n],36,32,n===6?jade:n===7?red:ink);
   } else if (t[0]==='p') {
-    const r=[0,14,8.1,6.35,6.7,5.75,6.25,4.94,5.02,4.95][n];
+    const r=[0,14.6,8.1,6.35,6.7,5.75,6.25,4.94,5.02,4.95][n];
+    // Group non-overlapping rings by pigment, so a nine-pin needs just
+    // four SVG paths instead of 36. Both renderers use even-odd filling.
+    let ground='';
+    const rings=new Map();
     patterns[n].forEach(([i,j],k)=>{
       const x=18+i*10.45,y=24.5+j*15, c=aka?red:color(n,k);
-      path(c,circle(x,y,r));
-      path(ivory,circle(x,y,r*.64));
-      path(c,circle(x,y,r*.47));
-      path(n===1?red:ivory,circle(x,y,r*.2));
-      if(n===1){
-        for(let a=0;a<8;a++){
-          const f=a*Math.PI/4;
-          path(ivory,circle(x+11.5*Math.sin(f),y+11.5*Math.cos(f),1.05));
-        }
-        path(red,circle(x,y,5));path(gold,circle(x,y,2.1));
-      }
+      ground+=circle(x,y,r*.79);
+      rings.set(c,(rings.get(c)??'')+circle(x,y,r)+circle(x,y,r*.64)+circle(x,y,r*.47)+circle(x,y,r*.2));
     });
+    path(ivory,ground);
+    for(const [c,d] of rings) path(c,d);
+    if(n===1){
+      let pearls='';
+      for(let a=0;a<12;a++){
+        const f=a*Math.PI/6;
+        pearls+=circle(18+11.8*Math.sin(f),24.5+11.8*Math.cos(f),a%3?.87:1.48);
+      }
+      path(gold,circle(18,24.5,13.7)+circle(18,24.5,13.1)+circle(18,24.5,8.4)+circle(18,24.5,7.7));
+      path(ivory,pearls);
+      path(red,circle(18,24.5,5.6));
+      path(gold,'M18 20l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5Z');
+    }
   } else if (n===1) {
     // One bamboo, a kingfisher. All coordinates are in the 36 by 49 ink box.
     path(jade,'M4 43Q9 34 9 24Q10 17 19 14L14 9Q17 4 23 6Q28 7 28 12L33 15L26 16Q31 29 14 34L8 45L11 34Z');
     path(ink,'M6 40Q9 24 21 19Q17 29 6 40M12 43L15 34L18 33Z');
-    path(ivory,'M22 15Q28 23 16 30L23 19L18 19Z');
+    path(ivory,'M22 15Q28 23 16 30L23 19L18 19Z M8 33Q12 23 19 22Q14 24 8 33Z');
+    path('#38b598','M9 27Q11 17 19 16Q15 18 9 27M19 32Q26 27 27 19Q28 29 19 32Z');
     path(red,'M12 10Q16 5 24 6L20 10L22 13L18 14Z');
-    path(gold,'M3 43Q15 40 30 42L31 44H3Z');
+    path(gold,'M3 43Q15 40 30 42L31 44H3ZM21 34L18 41H16L18 35ZM27 13L33 15L27 15Z');
     path(ink,circle(24,11,1.7));path(ivory,circle(24.5,10.5,.57));
   } else {
-    const h=n<5 ? 16:n===8?9.1:12.4;
-    patterns[n].forEach(([i,j],k)=>{
-      const x=18+i*10.6,y=24.5+j*15-h/2;
-      const c=aka || (n===9 && i===0) || (n===7 && k<3) || (n===5 && k===2)?red:jade;
-      path(c,`M${x-3.2} ${y}h6.4v2h-.65v${h/2-3}h1.4v2h-1.4v${h/2-3}h.65v2h-6.4v-2h.65v${3-h/2}h-1.4v-2h1.4v${3-h/2}h-.65Z`);
-      path(ivory,`M${x-1.4} ${y+1.6}h.95v${h-3.2}h-.95Z`);
+    const radius=n===8?2.23:n<5?3.74:3.22,half=[5,7,9].includes(n)?6.26:8.45;
+    let green='',scarlet='',glints='';
+    bamboo[n].forEach(([i,j,lean=0],k)=>{
+      const x=18+i*10.5,y=24.5+j*15;
+      const at=(a,b)=>round(x+radius*a+b*lean)+' '+round(y+half*b);
+      const stem='M'+[[-1,-1],[1,-1],[1,-.77],[.77,-.73],[.79,-.16],[1.13,-.13],[1.13,.13],[.79,.16],
+        [.77,.73],[1,.77],[1,1],[-1,1],[-1,.77],[-.77,.73],[-.79,.16],[-1.13,.13],[-1.13,-.13],
+        [-.79,-.16],[-.77,-.73],[-1,-.77]].map(([a,b])=>at(a,b)).join('L')+'Z';
+      if(aka || (n===9 && i===0) || (n===7 && !k) || (n===5 && k===2)) scarlet+=stem;
+      else green+=stem;
+      glints+='M'+at(-.48,-.81)+'L'+at(-.13,-.81)+'L'+at(-.24,.72)+'L'+at(-.52,.72)+'Z';
     });
+    if(green) path(jade,green);
+    if(scarlet) path(red,scarlet);
+    path(ivory,glints);
   }
-  if (aka) path(red,'M30 2.5L31 5L33.5 6L31 7L30 9.5L29 7L26.5 6L29 5Z');
+  if (aka) path(red,t[0]==='m'?'M30 2.5L31 5L33.5 6L31 7L30 9.5L29 7L26.5 6L29 5Z':
+    'M18 2.6l.9 2.6 2.1.9-2.1.9-.9 2.6-.9-2.6-2.1-.9 2.1-.9Z');
 }
 const types = ['m','p','s','z'].flatMap(s=>[...(s==='z'?'1234567':'1234567890')].map(n=>s+n));
 export const faceIndex = new Map(types.map((t,i)=>[t,i]));
