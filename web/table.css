@@ -193,7 +193,7 @@ body[data-phase=playing] #world{opacity:.24;inset:-1px;
 .felt:after{inset:1.15cqw;border:1px solid #ffdd922c;border-radius:.65cqw}
 /* Keep the central grid sized by height. Let the illustrated rails and seats
    occupy wide screens without stretching individual tiles or their hit boxes. */
-@media(min-width:761px),(min-width:561px) and (orientation:landscape){
+@media(min-width:561px) and (orientation:landscape){
   .tableView{--gutter:1.8vw;--extend:clamp(0px,calc(50vw - 50% - var(--gutter)),23%);
     margin-inline:calc(-1 * var(--extend));padding-inline:calc(var(--extend) + .51%)}
   .felt,.controls{margin-inline:calc(-1 * clamp(0px,calc(50vw - 50.515cqw - var(--gutter)),23.23cqw));width:auto}
@@ -470,7 +470,7 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
   .paper .submit{height:38px;font-size:15px}button.watch{font-size:12px;margin:9px auto -5px}
 }
 
-@media(max-width:760px) and (orientation:portrait),(max-width:560px){
+@media(orientation:portrait),(max-width:560px){
   [data-phase=playing] main{width:min(99%,max(320px,calc((100dvh - 157px - env(safe-area-inset-bottom)) * .706)));min-width:0}
   [data-phase=playing] .brand{font-size:21px}.tableView{border-radius:11px;padding-bottom:3.5cqw}
   /* Reserve space for the hand and, when offered, a second row of calls. */
@@ -538,6 +538,22 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
   .banner.cut{height:25cqw}.cut strong{font-size:14cqw}.cut small{font-size:2.5cqw;letter-spacing:.03em}
   .crest{right:0;width:27%}
   .banner.call,.banner.calm{top:21%;height:13cqw}.banner.call strong,.banner.calm strong{font-size:8cqw}
+}
+/* Use the tall layout on portrait tablets. The rails can expand into the
+   remaining width without pulling the four rivers apart. */
+@media(orientation:portrait) and (min-width:561px){
+  .tableView{--extra:clamp(0px,calc(48.5vw - 50%),23%);
+    margin-inline:calc(-1 * var(--extra));padding-inline:calc(var(--extra) + .51%);padding-bottom:1.35vw}
+  .felt,.controls,.rack{margin-inline:calc(-1 * clamp(0px,calc(48.5vw - 50.515cqw),23.23cqw));width:auto}
+  .felt{height:min(134cqw,calc(100dvh - 146px - 17cqw - var(--calls,0px) - env(safe-area-inset-bottom)))}
+  .rack{--w:min(6.32vw,8.48cqw);padding:1.55cqw 0 2.35cqw}
+  .controls,.cinema,.controls button,.controls .muted{font-size:clamp(15px,2.5cqw,21px)}
+  .controls button{padding:10px 16px}
+  .tableName,.indicator,.current{font-size:clamp(14px,2.65cqw,21px)}
+}
+@media(orientation:portrait) and (min-width:761px) and (min-height:940px){
+  .welcome .paper{align-self:flex-end;margin-bottom:3dvh}
+  .intro h1{font-size:8.85vw}
 }
 @media(orientation:landscape) and (max-height:550px) and (min-width:561px){
   [data-phase=playing] header{position:absolute;right:.8%;top:0;padding:6px 0;height:auto}

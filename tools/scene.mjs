@@ -23,6 +23,22 @@ const shot=async name=>{
   if(out) await page.screenshot({path:join(out,name+'.png'),fullPage:true});
 };
 const op=async name=>page.locator('[data-op="'+name+'"]').click();
+// Pause through the real control as soon as the first scene is interactive.
+// Waiting for a separate Playwright click can take longer than the opening
+// scene on a machine compiling WebGL shaders in software.
+function armPause() {
+  const observer=new MutationObserver(()=>{
+    const button=document.querySelector('.cinema [data-op=pause]');
+    if (!button || button.closest('[aria-busy=true]')) return;
+    observer.disconnect();
+    if (button.textContent==='暂停') button.click();
+  });
+  observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-busy']});
+}
+async function checkPaused(){
+  await page.locator('.cinema [data-op=pause]').filter({hasText:'播放'}).waitFor();
+  assert.match(await page.locator('.cinema span').innerText(),/^01 \/ 11/);
+}
 const resize=async (width,height)=>{
   await page.setViewportSize({width,height});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -41,8 +57,32 @@ async function checkHand(wide) {
   assert(wide?width>=40:width<30);
   await checkLayout(page);
 }
+async function checkReentry() {
+  const cdp=await page.context().newCDPSession(page);
+  const sample=async()=>{
+    await cdp.send('HeapProfiler.collectGarbage');
+    return cdp.send('Memory.getDOMCounters');
+  };
+  let first;
+  for(let n=0;n<5;n++){
+    await page.evaluate(armPause);
+    await op('preview');
+    await checkPaused();
+    // Use locator waits so the test never pins the old table via an element handle.
+    await page.locator('.painted').waitFor();
+    await op('exitPreview');
+    await page.locator('#entry').waitFor();
+    assert.equal(await page.locator('canvas,.tableView,.portraitsReady').count(),0);
+    if(n===1) first=await sample();
+  }
+  const last=await sample();
+  await cdp.detach();
+  assert(last.nodes<first.nodes+200,'retained table after leaving preview');
+  assert(last.jsEventListeners<first.jsEventListeners+5,'retained listeners after leaving preview');
+}
 async function open(opts={}){
   page=await browser.newPage({viewport:{width:1320,height:850},locale:'zh-CN',...opts});
+  await page.addInitScript(armPause);
   page.setDefaultTimeout(8000);
   page.on('pageerror',err=>errors.push(err.message));
   page.on('console',msg=>{if (msg.type()==='error') errors.push(msg.text());});
@@ -62,8 +102,17 @@ try {
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,
     args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
   await open();
+  await page.addInitScript(()=>{
+    const gl=WebGL2RenderingContext.prototype;
+    const draw=gl.drawArraysInstanced;
+    window.paints=0;
+    gl.drawArraysInstanced=function(...args){
+      window.paints++;
+      return draw.apply(this,args);
+    };
+  });
   await page.goto(base);
-  await page.waitForSelector('#entry');
+  await page.locator('#entry').waitFor();
   await page.evaluate(()=>document.fonts.ready);
   assert(!requests.has('porcelain.mjs')&&!requests.has('pond.webp')&&!requests.has('portraits.webp')&&!requests.has('seats.webp'));
   // A two-core CI worker would otherwise pick the lightweight mode by design.
@@ -81,7 +130,7 @@ try {
       ].filter(Boolean);
     });
     assert.deepEqual(issues,[],width+' home '+issues.join(', '));
-    if([390,844,1320].includes(width)) await shot('harbor-'+width);
+    if([390,768,844,1320].includes(width)) await shot('harbor-'+width);
   }
   await resize(1320,850);
   await page.fill('[name=name]','海灯');
@@ -91,11 +140,19 @@ try {
   await page.fill('[name=room]','123456');
   await op('createTab');
   await op('preview');
-  await op('pause');
-  await page.waitForSelector('.painted');
-  await page.waitForSelector('.portraitsReady');
+  await checkPaused();
+  await page.locator('.painted').waitFor();
+  await page.locator('.portraitsReady').waitFor();
   assert.equal(await page.locator('canvas').count(),1);
   await page.waitForFunction(()=>!document.querySelector('.banner'));
+  const paints=await page.evaluate(async()=>{
+    const first=window.paints;
+    for(let i=0;i<5;i++) await new Promise(resolve=>requestAnimationFrame(resolve));
+    const idle=window.paints;
+    window.dispatchEvent(new Event('pageshow'));
+    return [idle-first,window.paints-idle];
+  });
+  assert.deepEqual(paints,[0,2],'no idle draws, one shadow pass and one solid pass per repaint');
   await shot('pond');
   await op('next');
   await resize(390,844);
@@ -146,7 +203,11 @@ try {
       assert.equal(await modal.locator('.openSets .tile').count(),3);
       await modal.locator('button').click();
     }
-    if([390,844,1320,1920].includes(width)) await shot('riichi-'+width);
+    if(width>=600 && height>width){
+      const table=await page.locator('.tableView').boundingBox();
+      assert(table.height>height*.82 && table.width>width*.82,'portrait tablet underfilled');
+    }
+    if([390,768,844,1320,1920].includes(width)) await shot('riichi-'+width);
   }
   for(let i=0;i<4;i++) await op('next');
   await page.waitForFunction(()=>!document.querySelector('.banner'));
@@ -165,7 +226,15 @@ try {
     if ([390,844,1320].includes(width)) await shot('settlement-'+width);
   }
   await resize(1320,850);
-  await op('replay');await op('pause');
+  await page.evaluate(armPause);
+  await op('replay');
+  await checkPaused();
+  await op('exitPreview');
+  await checkReentry();
+  await page.evaluate(armPause);
+  await op('preview');
+  await checkPaused();
+  await page.locator('.painted').waitFor();
   await settings(async()=>{
     await page.locator('[for=quiet],.option:has(#quiet)').first().click();
     await page.locator('#plain').check();
@@ -179,7 +248,7 @@ try {
   await checkLayout(page);
   await shot('quiet');
   await settings(async()=>page.locator('.quality label:has([value=fine])').click());
-  await page.waitForSelector('.painted');
+  await page.locator('.painted').waitFor();
   await page.evaluate(()=>{
     const gpu=document.querySelector('canvas').getContext('webgl2');
     gpu.getExtension('WEBGL_lose_context').loseContext();
@@ -203,7 +272,7 @@ try {
     HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl2'?null:get.call(this,kind,...args);};
   });
   await page.goto(base+'?preview=1');
-  await op('pause');
+  await checkPaused();
   await page.waitForFunction(()=>document.querySelector('#paintState').textContent.includes('无法'));
   assert.equal(await page.locator('body.quiet').count(),1);
   assert(!requests.has('portraits.webp'));
@@ -218,7 +287,7 @@ try {
   await open({viewport:{width:390,height:844}});
   await page.addInitScript(()=>Object.defineProperty(navigator,'hardwareConcurrency',{value:2}));
   await page.goto(base+'?preview=1');
-  await op('pause');
+  await checkPaused();
   assert.equal(await page.locator('body.lite .rack .tile').count(),14);
   assert(!requests.has('portraits.webp')&&!requests.has('porcelain.mjs')&&!requests.has('harbor.webp'));
   await checkHand(true);
@@ -242,7 +311,7 @@ try {
     JSON.stringify({room:'135790',token:'a'.repeat(43)})));
   await page.clock.install({time:new Date(state.now)});
   await page.goto(base);
-  await page.waitForSelector('#controls');
+  await page.locator('#controls').waitFor();
   assert.equal(await page.locator('#controls button').count(),5);
   await page.locator('.chair.top .inspectSeat').click();
   assert.equal(await page.locator('#inspection[open] .clock').count(),1);

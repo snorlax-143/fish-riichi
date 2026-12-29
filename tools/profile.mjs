@@ -49,7 +49,9 @@ try {
     if (mode) localStorage.setItem('fish-paint-v1',mode);
   },process.env.PAINT_MODE || '');
   await page.goto(url);
-  await page.waitForSelector('.pick.drawn');
+  // Only wait for visibility. A retained ElementHandle would keep an entire
+  // detached board alive when measuring clients that rebuild after selection.
+  await page.locator('.pick.drawn').waitFor();
   await page.evaluate(()=>document.fonts.ready);
   await page.waitForTimeout(950);
   const cdp=await page.context().newCDPSession(page);
