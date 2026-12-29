@@ -157,6 +157,41 @@ dialog .option input{accent-color:var(--gold);width:17px;height:17px}
 .inviteFish{display:flex;align-items:center;gap:14px;padding:14px;border-radius:7px;background:#23405a77;border:1px solid #b2cce748;margin:0 0 18px}
 .inviteFish img{width:42px}.inviteFish div:first-of-type{flex:1}
 .inviteFish b,.verified{color:var(--gold)}.inviteFish .muted{margin-top:3px}
+.network{position:fixed;z-index:11;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;
+  gap:14px;width:max-content;max-width:94vw;padding:9px 11px 9px 17px;border-radius:8px;background:#fff1d4;color:#593712;font-size:14px;box-shadow:0 4px 24px #001a2377}
+.network button{white-space:nowrap;color:var(--paper);background:#173652}
+@media(max-width:760px){
+  .disconnected header{visibility:hidden}
+  .network{top:max(5px,env(safe-area-inset-top));min-height:46px;padding-block:5px}
+  .network button{padding:8px 12px}
+}
+.resume{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px;max-height:35dvh;overflow:auto}
+.resume b{color:var(--gold)}.resume .row{margin-top:8px;gap:5px}
+.resume button{font-size:14px;padding:8px 10px}
+.remember{display:flex;align-items:center;gap:8px;margin:14px 0 18px;font-size:14px;cursor:pointer}
+.remember small,.seconds small{color:var(--muted);font-size:12px}
+.remember small{margin-left:auto}
+.remember input{width:17px;height:17px;margin:0;accent-color:var(--gold);cursor:pointer}
+.timing select,.seconds input{display:block;width:100%;min-width:0;padding:0 10px;height:42px;font:inherit;font-size:16px;
+  background:#091a30;color:var(--paper);border:1px solid #7589a082;border-radius:5px}
+.timing select{font-size:14px;margin-top:8px;cursor:pointer}
+.timing select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.seconds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:13px}
+.seconds label{font-size:14px;min-width:0}
+.seconds input{margin:6px 0 3px}
+#timerFields{margin:24px 0 14px}
+#timerForm .actions{margin-top:22px;justify-content:end}
+.lobbyTiming,.reviewRow{margin:0 0 16px;color:var(--mint);gap:4px;font-size:14px}
+.lobbyTiming .link,.reviewRow .link{color:var(--gold);font-size:14px;padding-inline:0}
+.reviewRow{margin-top:12px}
+.lobbyTop{margin-bottom:12px}
+@media(max-width:760px){
+  .remember{margin:11px 0 14px;font-size:13px}
+  .timing select{font-size:13px;padding-inline:6px;margin-top:6px}.paper,.timing{min-width:0}
+  .seconds{gap:8px}.timing .seconds label{font-size:12px}
+  .lobbyTiming,.lobbyTiming .link,.reviewRow{font-size:12px}
+  .network{font-size:13px}
+}
 .request .actions{flex-wrap:wrap;justify-content:flex-end}.request button{overflow-wrap:anywhere}
 
 /* Shared dimensions keep the SVG faces, instanced geometry and hit boxes aligned. */
@@ -414,6 +449,13 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
   .paper .hint{margin:11px 0}.paper .submit{height:47px}.paper button.watch{margin-top:12px}
   header{padding-block:11px}
 }
+@media(max-height:790px) and (min-width:561px),(max-height:860px) and (max-width:560px){
+  .matchOptions{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .matchOptions .formats{gap:5px}
+  .matchOptions .formats :is(small,.icon){display:none}
+  .matchOptions .formats b{font-size:14px}
+  .paper .timing select{height:39px}
+}
 @media(max-width:980px) and (min-width:761px){
   .intro h1{font-size:7.4vw}.welcome{padding-inline:3vw}
   .paper{width:43vw;padding-inline:24px}.formats span{gap:5px}
@@ -469,6 +511,9 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
   .formats b{font-size:14px}.formats small{font-size:11px}
   .formats .icon{width:19px;height:19px}.paper .hint{margin:8px 0;font-size:11px}
   .paper .submit{height:38px;font-size:15px}button.watch{font-size:12px;margin:9px auto -5px}
+  .paper .timing legend{display:none}
+  .paper .timing select{height:35px;margin:0;padding-inline:6px;font-size:12px}
+  .remember{margin:9px 0 11px;font-size:12px}
 }
 
 @media(orientation:portrait),(max-width:560px){
@@ -585,6 +630,8 @@ body:not(.quiet,.lite) .victory .victor strong{animation:countIn .46s .75s backw
   .paper{padding:17px 16px}
   .field input,.formats span{height:38px}.formats span{gap:5px}
   .field,.paper fieldset{margin-top:8px}
+  .remember{margin:10px 0 12px;font-size:12px}
+  .paper .timing select{height:37px;margin-top:5px;font-size:12px}
   .field span,.formats{margin-top:4px}
   .paper .hint{margin:8px 0;font-size:11px}.paper .submit{height:42px}
   .paper .tabs{margin-bottom:8px}.tabs button{font-size:17px;padding-block:0 9px}

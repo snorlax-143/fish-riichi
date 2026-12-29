@@ -106,10 +106,48 @@ test('passing ron in riichi stays furiten after drawing',()=>{
   take(g,1,'discard',o=>o.drawn);
   assert(g.view(0).turn.options.some(o=>o.kind==='ron'));
   take(g,0,'pass');
-  take(g,0,'discard',o=>o.drawn);
+  assert.equal(g.view(0).turn,null);
+  assert.equal(g.view(0).events.at(-1).autoRiichi,true);
   take(g,1,'discard',o=>o.drawn);
   assert(!g.view(0).turn?.options.some(o=>o.kind==='ron'));
 });
+test('riichi draws are discarded without the client but tsumo, ron and legal ankan remain decisions',()=>{
+  const ready='m12p123s123z55566';
+  for (const drawn of ['p0','m3','z5']) {
+    const g=deal(ready,scattered,['z7','z2',drawn,'z3']);
+    take(g,0,'riichi',o=>o.drawn);
+    const h=roundtrip(g);
+    take(h,1,'discard',o=>o.drawn);
+    if (drawn==='p0') {
+      assert.equal(h.view(0).turn,null);
+      assert.deepEqual(h.view(1).events.at(-1),{kind:'discard',wind:0,tile:'p0_',autoRiichi:true});
+      assert(h.view(1).turn.options.some(o=>o.kind==='chi'));
+      take(h,1,'pass');
+      assert.equal(h.view(1).draw,'z3');
+      assert.equal(h.view(0).tiles.length,13);
+      assert.equal(h.view(0).sticks,1);
+    } else {
+      const kind=drawn==='m3'?'tsumo':'ankan';
+      assert(h.view(0).turn?.options.some(o=>o.kind===kind));
+      assert.equal(h.view(1).events.some(e=>e.autoRiichi),false);
+    }
+  }
+  const h=deal(ready,'m78p456s456z22233',['z7','z4','m6']);
+  take(h,0,'riichi',o=>o.drawn);
+  take(h,1,'discard',o=>o.drawn);
+  assert.equal(h.view(1).events.at(-1).autoRiichi,true);
+  assert(h.view(1).turn.options.some(o=>o.kind==='ron'));
+});
+
+test('a chain of two riichi players advances past forced draws to a real decision',()=>{
+  const g=deal('m12p123s123z55566','m78p456s456z44433',['z7','z2','p9','s9','p8','s8','m3']);
+  take(g,0,'riichi',o=>o.drawn);
+  take(g,1,'riichi',o=>o.drawn);
+  assert.deepEqual(g.view(0).events.filter(e=>e.autoRiichi).map(e=>e.tile),['p9_','s9_','p8_','s8_']);
+  assert(g.view(0).turn.options.some(o=>o.kind==='tsumo'));
+  assert.equal(g.view(0).sticks,2);
+});
+
 test('exhaustion pays the sole tenpai seat and repeats only for dealer tenpai',()=>{
   const g=deal(scattered,'m12p123s123z55566',['z7']);
   g.model.shan._pai.length=14;

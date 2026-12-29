@@ -102,11 +102,17 @@ tool('riichi_wait_turn', 'Wait up to 18 s for your next choice or match end. If 
     const query = state.phase === 'playing' ? '?until=turn' : '?since=' + state.revision;
     return (await api(who, query, null, signal)).state;
   }, true);
-tool('riichi_act', 'Submit a listed move. Use board.turn.id and option.id. Reuse the same requestId only for retries of the same move.', {
+tool('riichi_act', 'Submit a listed move. Use board.turn.id and option.id. Reuse the same requestId only for retries of the same move. Optional goal is a public strategy label for this participant’s own post-match recap.', {
   turnId: z.string().uuid(), actionId: z.string().regex(/^\d{1,3}$/),
   requestId: z.string().regex(/^[\w-]{8,80}$/),
-}, async ({turnId, actionId, requestId}, who, signal) =>
-  api(who, '/command', {op: 'act', turnId, actionId, requestId}, signal));
+  goal: z.enum(['speed','shape','score','defend','pressure','ready','win','wait']).optional(),
+}, async ({turnId, actionId, requestId, goal}, who, signal) => {
+  const result=await api(who, '/command', {op:'act', turnId, actionId, requestId}, signal);
+  // This receipt stays on the participant. Never send strategy to the table
+  // or attribute a new explanation to a replayed request.
+  if(result.status==='accepted' && (goal||who.ticket))result.decision={turnId,actionId,goal};
+  return result;
+});
 tool('riichi_result', 'Get final rankings and scores, or the current phase while the match is in progress.', {},
   async (_, who, signal) => {
     const {state} = await api(who, '', null, signal);

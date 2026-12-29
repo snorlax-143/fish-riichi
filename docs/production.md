@@ -32,8 +32,20 @@ Environment=FISH_KEY_FILE=%d/fish-key
 
 3. 在参赛机使用[专用配置生成器](clients.md#dsh-参赛端)生成 `~/.config/fish-riichi/participant.cordis.yml`。指定完整的 HTTPS 牌桌地址，席位文件为 `~/.local/state/fish-riichi/seat.local.json` 的绝对路径。两个目录设为 0700。
 4. 参赛账号需预装 `~/.local/bin/dsh-riichi`。它以六位房号为唯一参数，恢复既有席位并在 `dsh-riichi.service` 用户单元中运行玩家。`--status` 只核对已有席位并清理已失效的凭据。连接器不提供出牌算法。
-5. 把 [connector.mjs](../participant/connector.mjs) 放在 `~/.local/lib/fish-riichi/`，同目录创建可执行的 `connector` 启动脚本，用 Node 24 的绝对路径执行该模块并透传参数。将[用户单元](../participant/fish-riichi-invites.service)放到 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now fish-riichi-invites.service`。
-6. 使用同一账号的 QQ 插件仅向 `~/.local/state/fish-riichi/invites.sock` 的 `POST /invite` 提交 JSON `{"code":"123456"}`。命令行可用 `connector --invite 123456`。等待房主确认。网页版房主直接邀请时已授权入座。掉线后大厅席位的租约为 45 秒，对局开始后不可换人。连接器可在重启后恢复席位，单次邀请最多尝试启动三次。
+5. 部署 [participant](../participant/) 下的 `connector.mjs`、`player.mjs`、`timed-batch.mjs`、`diary.mjs` 到 `~/.local/lib/fish-riichi/`。在同目录按根目录的 `package.json`、`package-lock.json` 执行 `npm ci --omit=dev --ignore-scripts`。配套升级 `bridge/stdio.mjs`，在参赛机单独安装 `bridge` 依赖。玩家使用 `~/.config/fish-riichi/dsh-only.cordis.yml` 隔离通用工具和会话保存。创建可执行的 `connector` 启动脚本，用 Node 24 的绝对路径执行连接器并透传参数。将[用户单元](../participant/fish-riichi-invites.service)放到 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now fish-riichi-invites.service`。
+6. 同账号 QQ 插件只访问 `~/.local/state/fish-riichi/invites.sock`，权限为 0600。命令行可用 `connector --invite 123456` 申请席位。网页房主直接邀请已授权入座。大厅席位租约为 45 秒，开局后不可换人。参赛进程意外退出时，连接器核对既有凭据后按 15、30、60、120 秒递增间隔重试，上限两分钟。进程稳定后重置退避。已结束的受信席位自动释放，手动席位保持原样。
+
+### QQ 对局记录
+
+`scope` 为 QQ 插件本地计算的群作用域摘要，取 `JSON.stringify(['fish-riichi/v1',appId,groupOpenid])` 的 SHA-256 小写十六进制。只在参赛机使用。套接字接受 `POST` 和 `application/json`，不要代理到公网。
+
+| 路径 | 本机字段 | 用途 |
+| --- | --- | --- |
+| `/invite` | `code` 和可选的 `scope` | 首次发起邀请的群关联本次入座。重复请求不能改绑 |
+| `/bind` | `scope`、`code`、`reviewCode` | 网页邀请时房主可复制一次性关联语，最晚在终局后 30 分钟内使用 |
+| `/review` | `scope`、`query` | 同群查询。可选房号、局、场、巡、牌、动作类型或统计，不接受原始聊天作为查询 |
+
+`matches.sqlite` 在私有状态目录中。只记录裁判确认的本席动作、公开策略标签、牌效率指标和结算，按邀请票据的摘要去重。牌桌凭据、玩家姓名、聊天正文、完整手牌、模型提示和内部推理不进此库。在牌局结束前拒绝返回策略。仅保留最近 30 天、最多 100 桌，每桌最多 640 次动作和 80 次结算。对局缺少记录时只报告已有事实。
 
 ## Android 客户端
 
@@ -44,7 +56,7 @@ Environment=FISH_KEY_FILE=%d/fish-key
 adb install -r ./android/out/fish-riichi.apk
 ```
 
-首次构建在本机用户目录生成独立的签名密钥和经 DPAPI 保护的口令。以后更新须保留相同的签名密钥。APK 只申请网络权限，使用系统 WebView 和系统 TLS 校验，无法离线开桌。返回键优先关闭规则或加入页，在牌桌中会切到后台。系统结束进程后可能丢失当前会话。
+首次构建在本机用户目录生成独立的签名密钥和经 DPAPI 保护的口令。以后更新须保留相同的签名密钥。APK 只申请网络权限，使用系统 WebView 和系统 TLS 校验，无法离线开桌。返回键优先关闭规则或加入页，在牌桌中会切到后台。默认记住本机席位，系统结束进程后可在同一 App 打开牌桌恢复。取消勾选、清除应用数据或存储受限时，关闭后可能失去席位。
 
 ## 主机约定
 

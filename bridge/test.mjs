@@ -138,8 +138,14 @@ test('one external stdio participant, three web seats, reconnect and finish an e
           assert.equal((await call('wait_turn')).board.turn.id, turn.id);
           await call('act', {...args, actionId:'999'}, 'invalid_action');
         }
-        assert.equal((await call('act', args)).status, 'accepted');
-        if (!moves) assert.equal((await call('act', args)).status, 'duplicate');
+        const result=await call('act', {...args,goal:'speed'});
+        assert.equal(result.status, 'accepted');
+        assert.deepEqual(result.decision,{turnId:turn.id,actionId:action.id,goal:'speed'});
+        if (!moves) {
+          const replay=await call('act',{...args,goal:'defend'});
+          assert.equal(replay.status,'duplicate');
+          assert(!replay.decision);
+        }
         moves++;
       } else {
         assert.equal((await command(web[i-1], {op: 'act', ...args})).status, 'accepted');

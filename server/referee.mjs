@@ -3,9 +3,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import M from '@kobalab/majiang-core';
 
-const reactionMs = 8000;
-const moveMs = 30000;
-const nextMs = 18000;
+export const standardTiming = Object.freeze({move:30, reaction:8, settlement:18});
 
 export function rules(format) {
   return M.rule({
@@ -101,16 +99,17 @@ function settlement(type, value) {
 }
 
 export class Referee extends M.Game {
-  constructor(format) {
+  constructor(format, timing=standardTiming) {
     super([], undefined, rules(format), 'Fish Riichi');
     this._sync = true;
     this.serial = 0;
     this.recent = [];
     this.schema = '1.4.1/1';
+    this.timing = timing;
   }
 
-  static start(format, now) {
-    const game = new Referee(format);
+  static start(format, now, timing) {
+    const game = new Referee(format,timing);
     game.kaiju(randomInt(4));
     game.advance(now);
     return game;
@@ -138,7 +137,12 @@ export class Referee extends M.Game {
   // No permanent paipu or training data. Only public call/discard history of
   // the current hand is retained for a returning participant.
   add_paipu(event) {
-    if (event.dapai) this.recent.push({kind: 'discard', wind: event.dapai.l, tile: event.dapai.p});
+    if (event.dapai) {
+      this.recent.push({kind: 'discard', wind: event.dapai.l, tile: event.dapai.p,
+        ...(this.forcedDraw && {autoRiichi:true}), ...(this.timeoutDiscard && {autoTimeout:true})});
+      this.forcedDraw = false;
+      this.timeoutDiscard = false;
+    }
     if (event.gang || event.fulou) {
       const {l, m} = event.gang || event.fulou;
       this.recent.push({kind: 'meld', wind: l, meld: m});
@@ -162,6 +166,15 @@ export class Referee extends M.Game {
       const options = makeOptions(this, wind);
       if (!options.length) continue;
       const seat = this.model.player_id[wind];
+      // A riichi draw with no other legal action is forced even if the
+      // player is offline. Never skip a win, a kan or any reaction window.
+      if ((type === 'zimo' || type === 'gangzimo') && wind === this.model.lunban &&
+          this.model.shoupai[wind].lizhi && options.length === 1 &&
+          options[0].kind === 'discard' && options[0].drawn) {
+        this._reply[seat] = options[0].reply;
+        this.forcedDraw = true;
+        continue;
+      }
       this.pending[seat] = {id: randomUUID(), options};
     }
   }
@@ -170,12 +183,15 @@ export class Referee extends M.Game {
     // A discard may open simultaneous decisions. Await every eligible seat
     // before asking the core to resolve ron / pon / kan / chi priority.
     for (let i = 0; !this.final && !this.pending.some(Boolean); ++i) {
-      if (i >= 12) throw Error('unexpected rules loop');
+      // Both duelists can be in riichi. At most a draw and a discard per
+      // tile plus the transitions that open the next settlement window.
+      if (i >= 2 * 136 + 12) throw Error('unexpected rules loop');
       this.next();
     }
     ++this.serial;
     const reacting = this._status === 'dapai' || this._status === 'gang';
-    this.deadline = this.final ? null : now + (this.outcome ? nextMs : reacting ? reactionMs : moveMs);
+    const seconds = this.outcome ? this.timing.settlement : reacting ? this.timing.reaction : this.timing.move;
+    this.deadline = this.final ? null : now + seconds * 1000;
   }
 
   submit(seat, turnId, actionId, now) {
@@ -193,7 +209,11 @@ export class Referee extends M.Game {
     if (this.final || now < this.deadline) return false;
     for (const seat of this.pending.keys()) {
       const turn = this.pending[seat];
-      if (turn) this._reply[seat] = timeoutChoice(turn.options).reply;
+      if (turn) {
+        const choice=timeoutChoice(turn.options);
+        this._reply[seat]=choice.reply;
+        if(choice.kind==='discard')this.timeoutDiscard=true;
+      }
       this.pending[seat] = null;
     }
     this.advance(now);

@@ -8,6 +8,7 @@ import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {pathToFileURL} from 'node:url';
+import {openDiary} from './diary.mjs';
 
 const execute = promisify(execFile);
 const pattern = /^[1-9]\d{5}$/;
@@ -30,8 +31,8 @@ export function transport(base, key) {
 
 // A ticket identifies a single invitation across retries and process restarts.
 // A manually controlled seat is never overwritten, even when the room matches.
-export function connector({api, file, origin, running, start, reconcile, clock=Date.now}) {
-  let last, retries=0, next=0, current;
+export function connector({api, file, origin, running, start, reconcile, diary, clock=Date.now}) {
+  let last, retries=0, next=0, current, stableSince;
   function readSeat(){
     if(!existsSync(file))return;
     const stat=lstatSync(file);
@@ -47,45 +48,64 @@ export function connector({api, file, origin, running, start, reconcile, clock=D
       seat=readSeat();
     }
     const {assignment:a}=await api({op:'poll',busy:!!seat||active,ticket:seat?.ticket});
-    if(!a||active)return;
+    // After a confirmed lobby cancellation the old pairing text must stop
+    // working, including when the host immediately invites another seat.
+    if(last && !seat && !active && last!==a?.ticket){
+      diary?.cancel?.(last);
+      last=undefined;
+    }
+    if(!a)return;
     if(!safe(a.code)||typeof a.ticket!=='string'||!/^[0-9a-f-]{36}$/.test(a.ticket)||
         typeof a.token!=='string'||!validToken.test(a.token))throw failure('bad_offer');
     if(seat&&(seat.ticket!==a.ticket||seat.token!==a.token||seat.room!==a.code||seat.origin!==origin))return;
-    if(last!==a.ticket){last=a.ticket;retries=0;next=0}
-    if(clock()<next||retries>=3)return;
+    if(last!==a.ticket){
+      diary?.assign(a);
+      last=a.ticket;retries=0;next=0;stableSince=undefined;
+    }
+    if(active){
+      stableSince??=clock();
+      if(clock()-stableSince>=30000){retries=0;next=0}
+      return;
+    }
+    stableSince=undefined;
+    if(clock()<next)return;
     if(!seat)writeFileSync(file,JSON.stringify({room:a.code,origin,token:a.token,ticket:a.ticket}),{flag:'wx',mode:0o600});
-    retries++;
-    next=clock()+15000;
+    next=clock()+Math.min(120000,15000*2**Math.min(retries++,3));
     await start(a.code);
   }
   function poll(){
     current??=once().finally(()=>{current=undefined});
     return current;
   }
-  async function invite(code){
+  async function invite(code,scope){
     if(!safe(code))throw failure('invalid_room');
     await poll();
     const res=await api({op:'invite',code});
+    const linked=scope&&res.createdTicket&&diary?.assign({ticket:res.createdTicket,code},scope);
     await poll();
-    return {status:res.status==='seated'?'seated':'requested'};
+    return {status:res.status==='seated'?'seated':'requested',...(linked&&{linked:true})};
   }
   return {poll,invite};
 }
 
-export function localInviteServer(invite) {
+export function localInviteServer(invite,diary) {
   return createServer({maxHeaderSize:2048,requestTimeout:5000,headersTimeout:4000},async(req,res)=>{
     const reply=(status,body)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body))};
-    if(req.method!=='POST'||req.url!=='/invite'||req.headers['content-type']!=='application/json')
+    if(req.method!=='POST'||!['/invite','/review','/bind'].includes(req.url)||req.headers['content-type']!=='application/json')
       return reply(404,{error:'not_found'});
     try{
       let data='';
       for await(const chunk of req){
-        if(data.length+chunk.length>64)return reply(413,{error:'invalid_room'});
+        if(data.length+chunk.length>512)return reply(413,{error:'invalid_room'});
         data+=chunk;
       }
-      const {code}=JSON.parse(data);
+      const {code,scope,reviewCode,query}=JSON.parse(data);
+      if((req.url!=='/invite'||scope!==undefined) && (typeof scope!=='string'||!/^[0-9a-f]{64}$/.test(scope)))
+        return reply(400,{error:'invalid_group'});
+      if(req.url==='/review')return reply(200,diary?.review(scope,query)??{status:'none'});
       if(!safe(code))return reply(400,{error:'invalid_room'});
-      reply(200,await invite(code));
+      if(req.url==='/bind')return reply(200,{status:diary?.bind(code,reviewCode,scope)?'bound':'unavailable'});
+      reply(200,await invite(code,scope));
     }catch(err){reply(409,{error:publicErrors.has(err.reason)?err.reason:'fish_offline'})}
   });
 }
@@ -128,22 +148,24 @@ async function main(){
   const origin=opts.RIICHI_ORIGIN;
   if(opts.RIICHI_SESSION_FILE!==file||!origin.endsWith('/')||(lstatSync(state).mode&0o077))throw Error('wrong participant configuration');
   const api=transport(origin,readFileSync(join(config,'connector.key'),'utf8').trim());
-  const service=connector({api,file,origin,
+  const diary=openDiary(join(state,'matches.sqlite'));
+  const service=connector({api,file,origin,diary,
     running:()=>execute('/usr/bin/systemctl',['--user','is-active','--quiet','dsh-riichi.service'],{timeout:3500})
       .then(()=>true,e=>{if(e.code===3||e.code===4)return false;throw e}),
     start:code=>execute(cli,[code],{timeout:25000}),
-    reconcile:()=>execute(cli,['--status'],{timeout:25000}),
+    reconcile:()=>execute(process.execPath,[join(base,'.local/lib/fish-riichi/player.mjs'),'--recover'],{timeout:30000}),
   });
   if(existsSync(socket)){
     if(!lstatSync(socket).isSocket())throw Error('unexpected socket path');
     unlinkSync(socket);
   }
-  const server=localInviteServer(service.invite);
+  const server=localInviteServer(service.invite,diary);
   server.listen(socket,()=>chmodSync(socket,0o600));
   let failures=0;
   const tick=async()=>{
     try{
       await service.poll();
+      diary.prune();
       if(failures)console.log('connection restored');
       failures=0;
     }catch{

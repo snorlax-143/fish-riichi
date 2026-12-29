@@ -1,4 +1,4 @@
-import {createHmac, randomUUID, timingSafeEqual} from 'node:crypto';
+import {createHmac, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 
 // The platform can offer one seat to a trusted, outbound-only participant.
 // Ordinary players can only see a verified badge, never its ticket or key.
@@ -54,8 +54,12 @@ export class Invitations {
     if (op === 'invite') {
       this.check(typeof code === 'string' && /^[1-9]\d{5}$/.test(code),'invalid_room');
       const room = t.load(code);
-      this.request(room,'qq');
-      return {status:room.seats.some(p=>p.fish) ? 'seated' : 'requested'};
+      const created=!room.fish;
+      const request=this.request(room,'qq');
+      // Only the caller that created this invitation may bind a group.
+      // No chat identifier or membership data reaches the table.
+      return {status:room.seats.some(p=>p.fish) ? 'seated' : 'requested',
+        ...(created && {createdTicket:request.id})};
     }
     this.check(op === 'poll' && typeof busy === 'boolean','invalid_request');
     this.onlineUntil = now + ttl;
@@ -77,6 +81,9 @@ export class Invitations {
         }
         const guest = this.member({name:fishName,kind:'external'},token);
         guest.fish = true;
+        // This independent one-use pairing code confers no seat or game
+        // privileges. It is only shared between the host and the connector.
+        if (invite.source==='web') guest.reviewCode=randomBytes(12).toString('base64url');
         // A direct invitation already carries the host's approval. A QQ
         // message only requests admission and cannot grant a seat.
         (invite.source === 'web' ? room.seats : room.requests).push(guest);
@@ -86,6 +93,7 @@ export class Invitations {
         t.persist(room,!claimed);
       }
     }
-    return {assignment:{code:room.code, ticket:invite.id, token}};
+    const reviewCode=room.seats.find(p=>p.fish)?.reviewCode;
+    return {assignment:{code:room.code, ticket:invite.id, token, ...(reviewCode && {reviewCode})}};
   }
 }

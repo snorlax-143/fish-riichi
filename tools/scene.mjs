@@ -114,6 +114,15 @@ try {
   await page.goto(base);
   await page.locator('#entry').waitFor();
   await page.evaluate(()=>document.fonts.ready);
+  // Wait for the CSS background requested after seat recovery. Counting just
+  // the resources available at load misses most of the first visit.
+  await page.waitForFunction(()=>performance.getEntriesByType('resource')
+    .some(r=>r.name.endsWith('/harbor.webp') && r.encodedBodySize>0));
+  // Count what this browser actually requested, including any newly added imports.
+  const homeBytes=await page.evaluate(()=>performance.getEntries()
+    .filter(r=>r.entryType==='navigation'||r.entryType==='resource')
+    .reduce((sum,r)=>sum+r.encodedBodySize,0));
+  assert(homeBytes>0 && homeBytes<300*1024,'home transfer budget exceeded: '+homeBytes);
   assert(!requests.has('porcelain.mjs')&&!requests.has('pond.webp')&&!requests.has('portraits.webp')&&!requests.has('seats.webp'));
   // A two-core CI worker would otherwise pick the lightweight mode by design.
   await settings(async()=>page.locator('.quality label:has([value=fine])').click());
@@ -136,7 +145,13 @@ try {
   await page.fill('[name=name]','海灯');
   await page.locator('label:has([name=size][value="2"])').click();
   await page.locator('label:has([name=format][value=south])').click();
+  await page.uncheck('[name=remember]');
+  await page.selectOption('[name=preset]','custom');
+  await page.fill('[name=move]','67');
+  await page.fill('[name=reaction]','16');
+  await page.fill('[name=settlement]','28');
   await op('joinTab');
+  assert.equal(await page.isChecked('[name=remember]'),false);
   await page.fill('[name=room]','123456');
   await op('createTab');
   await op('preview');
@@ -260,6 +275,12 @@ try {
   assert.equal(await page.locator('[name=name]').inputValue(),'海灯');
   assert.equal(await page.locator('[name=size]:checked').inputValue(),'2');
   assert.equal(await page.locator('[name=format]:checked').inputValue(),'south');
+  assert.equal(await page.isChecked('[name=remember]'),false);
+  assert.equal(await page.locator('[name=preset]').inputValue(),'custom');
+  assert.deepEqual(await page.locator('.seconds input:enabled').evaluateAll(fields=>fields.map(f=>f.value)),['67','16','28']);
+  await page.locator('#rules').click();
+  assert.match(await page.locator('#timerInfo').innerText(),/67 秒.*16 秒.*28 秒/);
+  await page.locator('#dismiss').click();
   await op('joinTab');
   assert.equal(await page.locator('[name=room]').inputValue(),'123456');
   assert.equal(await page.evaluate(()=>sessionStorage.length),0);
@@ -294,13 +315,13 @@ try {
   // A full set of reactions can wrap onto a second line on a small phone.
   // Feed this tab an isolated fixture, never a real seat or a live API.
   const state=structuredClone(frame(5));
-  Object.assign(state,{code:'135790',revision:7,now:Date.now()});
+  Object.assign(state,{code:'135790',revision:7,now:Date.now(),timing:{move:67,reaction:16,settlement:28}});
   state.board.draw=null;
   state.board.tiles.pop();
   state.seats[2].name='友人场长昵称测试第十二位';
   state.board.players[2].riichi=true;
   state.board.indicators=['p1','z1','m4','s5','s8'];
-  state.board.turn={id:'test',deadline:Date.now()+8000,options:[
+  state.board.turn={id:'test',deadline:state.now+8000,options:[
     {kind:'ron'},{kind:'pon',meld:'p555+'},{kind:'chi',meld:'p345-'},{kind:'chi',meld:'p45-6'},{kind:'pass'},
   ].map((o,i)=>({...o,id:String(i)}))};
   await page.route(base+'api/rooms/135790*',route=>{
@@ -313,6 +334,8 @@ try {
   await page.goto(base);
   await page.locator('#controls').waitFor();
   assert.equal(await page.locator('#controls button').count(),5);
+  const fraction=await page.locator('#controls .clock').evaluate(e=>parseFloat(e.style.getPropertyValue('--time')));
+  assert(fraction<=.5 && fraction>.35,'clock must scale to the configured 16-second reaction limit');
   await page.locator('.chair.top .inspectSeat').click();
   assert.equal(await page.locator('#inspection[open] .clock').count(),1);
   await page.clock.fastForward(5000);
@@ -323,7 +346,7 @@ try {
     await checkLayout(page);
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS • '+sizes.length+' viewports, hand visibility, isolated preview, WebGL, context loss, SVG and reduced motion');
+  console.log('PASS • '+sizes.length+' viewports, home '+homeBytes+' B, custom clocks, seat preference, hand visibility, isolated preview, WebGL, context loss, SVG and reduced motion');
 } catch(error) {
   if(page&&!page.isClosed()) await shot('scene-failure').catch(()=>{});
   console.error(errors.slice(0,3));

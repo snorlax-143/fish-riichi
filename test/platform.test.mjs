@@ -32,6 +32,36 @@ function arg(turn) {
   return {op:'act', requestId:randomUUID(),turnId:turn.id,actionId:turn.options[0].id};
 }
 
+test('the host sets clocks before start, changing them requires renewed consent and survives reload',t=>{
+  const p=opened(t,{clock:()=>5000});
+  const timing={move:90,reaction:16,settlement:22};
+  for (const invalid of [null,false,[],{},'fast',{...timing,move:'20'},{...timing,move:121},
+      {...timing,move:4},{...timing,reaction:2},{...timing,reaction:31},{...timing,settlement:1},
+      {...timing,settlement:61},{...timing,move:12.5},{...timing,more:15}]) {
+    assert.throws(()=>p.create({name:'A',timing:invalid}),/invalid_timing/);
+  }
+  for (const size of [2,4]) {
+    const host=p.create({name:'主',size,timing});
+    const {code}=host.state, update=(v,t=host.token)=>p.command(code,t,{op:'timing',timing:v});
+    const guests=Array.from({length:size-1},(_,i)=>sit(p,host,'客'+i));
+    assert.deepEqual(guests[0].state.timing,timing);
+    assert.throws(()=>update(timing,guests[0].token),/host_only/);
+    assert.throws(()=>update(),/invalid_timing/);
+    assert(update(timing).state.seats.every(p=>p.ready));
+    const next={move:113,reaction:3,settlement:5};
+    const seats=update(next).state.seats;
+    assert(seats[0].ready && seats.slice(1).every(p=>!p.ready));
+    for (const g of guests) p.command(code,g.token,{op:'ready',ready:true});
+    p.command(code,host.token,{op:'start'});
+    assert.throws(()=>update(timing),/already_started/);
+    const {state}=current(p,{code,tokens:[host,...guests].map(p=>p.token)});
+    assert.deepEqual(state.timing,next);
+    assert.equal(state.board.turn.deadline,118000);
+    const room=p.load(code);
+    assert.deepEqual(room.game.timing,next);
+  }
+});
+
 test('no automatic players, host approval required, four distinct ready seats',t=>{
   let now=0;
   const p=opened(t,{clock:()=>now});
