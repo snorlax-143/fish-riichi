@@ -88,6 +88,13 @@ try {
   assert(await priorRiver.evaluate(r=>r.isConnected),'local selection rebuilt the table');
   await priorRiver.dispose();
   await dealer.locator('.pick.drawn.selected').waitFor();
+  const alternative=dealer.locator('.pick:enabled:not(.drawn)').first();
+  const confirm=dealer.locator('#controls .confirm');
+  await alternative.click();
+  assert.equal(await confirm.getAttribute('data-id'),await alternative.getAttribute('data-id'));
+  await chosen.click();
+  assert.equal(await confirm.getAttribute('data-id'),await chosen.getAttribute('data-id'));
+  assert.equal(await dealer.locator('.pick[aria-pressed=true]').count(),1);
   await button(dealer,'move').last().waitFor();
   await dealer.locator('[data-op=move]').filter({hasText:'打出'}).click();
   await Promise.all(pages.map(p=>p.locator('.riverRow .tile').first().waitFor()));

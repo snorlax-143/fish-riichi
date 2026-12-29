@@ -67,7 +67,10 @@ try {
   if (out) await page.screenshot({path:join(out,'profile.png')});
   const profile = await page.evaluate(async()=>{
     const costs=[],intervals=[];
-    let last;
+    let last,confirm;
+    let loading=false;
+    const observer=new MutationObserver(()=>{loading=true;});
+    observer.observe(document.getElementById('screen'),{attributeFilter:['aria-busy']});
     for(let i=0;i<72;i++){
       const frame=await new Promise(resolve=>requestAnimationFrame(resolve));
       const t=performance.now();
@@ -75,10 +78,16 @@ try {
       await Promise.resolve();
       const picked=document.querySelector('.pick.selected');
       if (!picked || picked.dataset.index!==String(i%12)) throw Error('selection did not stick');
+      const action=document.querySelector('#controls .confirm');
+      if(action && (action.dataset.id!==picked.dataset.id || (confirm && action!==confirm)))
+        throw Error('changing selection lost the current action');
+      confirm=action;
       picked.getBoundingClientRect();
       if(i>=8) {costs.push(performance.now()-t);intervals.push(frame-last);}
       last=frame;
     }
+    observer.disconnect();
+    if (loading) throw Error('local selection marked the whole table as loading');
     const q = (list,n)=>+list.sort((a,b)=>a-b)[Math.floor(n*list.length)].toFixed(2);
     return {renderer:document.body.dataset.renderer??'DOM', samples:costs.length,
       selectMedianMs:q(costs,.5),selectP95Ms:q(costs,.95),frameMedianMs:q(intervals,.5),frameP95Ms:q(intervals,.95),

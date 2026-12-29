@@ -295,7 +295,6 @@ export function porcelain(onFailure) {
     gl.bufferSubData(gl.ARRAY_BUFFER,from*stride*4,data,from*stride,(count-from)*stride);
     if(handle) cancelAnimationFrame(handle);
     render(performance.now());
-    view.classList.add('painted');
   }
   function mount(next,anim) {
     changed.disconnect();

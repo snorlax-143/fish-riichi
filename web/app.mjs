@@ -214,6 +214,7 @@ function hand(b) {
   return '<div class="rack">'+rack+'</div>';
 }
 
+const confirmation = value => (declaring?'立直 · 打':'打出')+label(value);
 function controls(b) {
   if (!b.turn) return b.outcome ? '' : '<span class="muted">等待其他玩家操作</span>';
   const opts = b.turn.options;
@@ -230,7 +231,7 @@ function controls(b) {
   if (selection!=null) {
     const move = opts.find(o=>o.kind===(declaring?'riichi':'discard') && o.tile===b.tiles[selection]
         && o.drawn===!!(b.draw && selection===b.tiles.length-1));
-    if (move) pieces.push(action('move',(declaring?'立直 · 打':'打出')+label(move.tile),'primary',false,move.id));
+    if (move) pieces.push(action('move',confirmation(move.tile),'primary confirm',false,move.id));
   } else if (opts.some(o=>o.kind==='discard')) {
     pieces.unshift('<span class="muted">'+(declaring?'请选择立直宣言牌':'点选手牌，再点一次打出')+'</span>');
   }
@@ -291,19 +292,27 @@ function displayTable(snapshot, previous) {
 
 // Selecting a tile is local. Keep the river, portraits, canvas and focused
 // buttons intact. Only a change of legal actions needs a new rack.
-function refreshChoice(rebuild=false) {
+function refreshChoice(picked) {
   const b=state.board;
-  if(rebuild) screen.querySelector('.rack').outerHTML=hand(b);
-  else for (const pick of screen.querySelectorAll('.pick')) {
-    const on=selection===Number(pick.dataset.index);
-    if(pick.classList.contains('selected')!==on){
-      pick.classList.toggle('selected',on);
-      pick.setAttribute('aria-pressed',String(on));
-    }
+  if(!picked) screen.querySelector('.rack').outerHTML=hand(b);
+  else {
+    const prev=screen.querySelector('.pick.selected');
+    prev?.classList.remove('selected');
+    prev?.setAttribute('aria-pressed','false');
+    picked.classList.add('selected');
+    picked.setAttribute('aria-pressed','true');
   }
-  el('controls').innerHTML=controls(b);
-  tick();
-  selectTile(rebuild);
+  // While choosing between legal tiles, keep the clock and unrelated actions
+  // mounted. Both clicks and the confirmation must submit the same option ID.
+  const confirm=el('controls').querySelector('.confirm');
+  if (picked && confirm) {
+    confirm.dataset.id=picked.dataset.id;
+    confirm.textContent=confirmation(b.tiles[selection]);
+  } else {
+    el('controls').innerHTML=controls(b);
+    tick();
+  }
+  selectTile(!picked);
 }
 
 function render(previous) {
@@ -468,10 +477,6 @@ async function click(btn) {
     return copy(['大肥鱼雀室 · '+format(state), ...lines].join('\n'));
   }
   if (op==='leave' && state.host && !confirm('解散后所有人都将离开这张牌桌，确定解散吗？')) return;
-  if (op==='declare') { declaring=!declaring; selection=null; refreshChoice(true); return; }
-  if (op==='pick' && selection!==Number(btn.dataset.index)) {
-    selection=Number(btn.dataset.index); refreshChoice(); return;
-  }
   if (op==='move'||op==='pick') {
     const turn=state.board?.turn;
     if (!turn || !turn.options.some(o=>o.id===id)) return;
@@ -505,7 +510,15 @@ async function exclusive(run) {
 screen.addEventListener('submit',event=>{event.preventDefault();exclusive(()=>join(event.target));});
 screen.addEventListener('click',event=>{
   const btn=event.target.closest('button[data-op]');
-  if(btn && !btn.disabled) exclusive(()=>click(btn));
+  if(!btn || btn.disabled || pending) return;
+  // A local selection must not put every control (and SVG descendant) in a
+  // transient loading state. Only a second click sends the chosen option.
+  const {op,index}=btn.dataset;
+  if (op==='declare') {
+    declaring=!declaring; selection=null; refreshChoice();
+  } else if (op==='pick' && selection!==Number(index)) {
+    selection=Number(index); refreshChoice(btn);
+  } else exclusive(()=>click(btn));
 });
 setupScene();
 el('rules').onclick=()=>el('guide').showModal();
