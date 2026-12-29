@@ -3,19 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#092b30">
+  <meta name="theme-color" content="#0b192b">
   <title>大肥鱼雀室 · 日式麻将</title>
   <link rel="icon" href="./fish.svg">
+  <link rel="preload" href="./brush.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./table.css">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
-  <header><div class="brand"><img src="./fish.svg" alt="">大肥鱼雀室</div>
-    <div class="right"><span id="status" role="status">友人场</span><button id="rules">规则说明</button></div>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14"/></symbol>
+    <symbol id="options" viewBox="0 0 24 24"><path d="M3 5h8m5 0h5M3 12h4m5 0h9M3 19h10m5 0h3"/><circle cx="13.5" cy="5" r="2.5"/><circle cx="9.5" cy="12" r="2.5"/><circle cx="15.5" cy="19" r="2.5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h19m-7-7 7 7-7 7"/></symbol>
+    <symbol id="watch" viewBox="0 0 24 24"><path d="M10 8l6 4-6 4z" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="9"/></symbol>
+    <symbol id="sun" viewBox="0 0 32 32"><path d="M4 21h24M8 25h16m-11 4h6M8 18a8 8 0 0 1 16 0M16 3v3M5 8l2 2m20-2-2 2M2 15h2m24 0h2"/></symbol>
+    <symbol id="moon" viewBox="0 0 32 32"><path d="M17 4A12 12 0 1 0 28 20 11 11 0 0 1 17 4Z"/><path d="M24 4v8m-4-4h8M7 25h12m-7 4h12"/></symbol>
+    <symbol id="room" viewBox="0 0 24 24"><path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/></symbol>
+    <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V5q0-2 2-2h9"/></symbol>
+  </svg>
+  <div id="world" aria-hidden="true"></div>
+  <header><div class="brand"><img src="./fish.svg" alt=""><span>大肥鱼雀室</span></div>
+    <div class="right"><span id="status" role="status">友人场</span>
+      <button id="rules" title="规则说明" aria-label="规则说明"><svg class="icon" aria-hidden="true"><use href="#book"/></svg><span>规则</span></button>
+      <button id="settings" title="画面设置" aria-label="画面设置"><svg class="icon" aria-hidden="true"><use href="#options"/></svg><span>设置</span></button>
+      <button id="fullscreen" title="全屏" aria-label="全屏" hidden><svg class="icon" aria-hidden="true"><use href="#expand"/></svg></button>
+    </div>
   </header>
+  <dialog id="preferences" aria-labelledby="prefTitle">
+    <div class="row"><h2 id="prefTitle">画面设置</h2><form method="dialog"><button class="square" aria-label="关闭设置"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></form></div>
+    <fieldset><legend>麻将牌渲染</legend><div class="quality">
+      <label><input type="radio" name="paint" value="auto"><span>自动</span></label>
+      <label><input type="radio" name="paint" value="fine"><span>精细</span></label>
+      <label><input type="radio" name="paint" value="lite"><span>轻量</span></label>
+    </div></fieldset>
+    <p id="paintState"></p>
+    <label class="option"><input type="checkbox" id="quiet">减少动态效果</label>
+    <p>关闭漂浮光点、飞牌和角色特写，保留牌面与操作提示。</p>
+    <label class="option"><input type="checkbox" id="plain">素色桌布</label>
+    <p>收起桌上的锦鲤图案，便于长时间读牌。</p>
+    <label class="option"><input type="checkbox" id="wideHand">竖屏放大手牌</label>
+    <p>在高度充足的窄屏上分两行显示，横屏保持单行。</p>
+    <p class="credit">题字与部分牌面字体 <a href="./OFL.txt" target="_blank" rel="noopener">Ma Shan Zheng</a></p>
+  </dialog>
   <main id="screen"><noscript>请启用 JavaScript 后重新打开牌桌。</noscript></main>
   <p id="toast" role="alert" hidden></p>
-  <dialog id="guide">
+  <dialog id="guide" aria-label="友人场规则">
     <div class="row"><h2>友人场规则</h2><button id="dismiss">关闭</button></div>
     <h3>入座</h3>
     <p>建桌时选择二人或四人。房主可以直接邀请大肥鱼，也可在 QQ 群里 @大肥鱼 说「来打麻将，房号 123456」，再由房主同意申请。只有专用连接显示「已验证」。其他昵称和外接身份由玩家填写。</p>

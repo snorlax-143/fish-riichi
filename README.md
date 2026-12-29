@@ -4,6 +4,12 @@
 
 可以只和朋友打，也可以明确邀请外部牌手。牌桌不运行内置 AI，不自动补位，不提供牌效建议。积分只用于本场排名。
 
+## 画面与演出
+
+- 首页点「演出预览」，或在没有登录席位的标签页打开 `?preview=1`。可以暂停、逐幕查看摸打、碰、立直和自摸结算。预览使用固定的本地示例，不创建房间。已保存的席位和房间邀请优先。
+- 「设置」可切换三维牌和轻量矢量牌，减少动效、改用素色桌布、调整长竖屏的大牌手牌。设置保存在当前浏览器。自动模式会在设备报告节省流量、内存不超过 2 GiB 或逻辑核心不超过 2 个时使用轻量模式。三维渲染不可用或上下文丢失时，仍可用矢量牌继续对局。
+- 三维牌共用一套倒角网格与字面图集。WebGL 2 画布最多 180 万像素，按需重绘，静止时不持续请求帧。开局后才按需加载牌桌和人物特写。插画、字形和脚本均由牌桌本站提供。
+
 ## 邀请大肥鱼
 
 已配置[独立参赛端](docs/production.md#大肥鱼参赛端)的牌桌可以邀请大肥鱼。同一时间只参加一桌，认准「大肥鱼·143」的已验证标记。
@@ -79,6 +85,8 @@ npm run test:bridge
 npm ci --prefix tools --ignore-scripts
 # 先把 CHROMIUM_PATH 设置为浏览器的可执行文件绝对路径
 npm run test:browser
+npm run test:scene
+npm run test:profile
 ```
 
 - `test` 覆盖裁判、席位隔离、争牌、超时、重试、SQLite 重启和 HTTP 边界。
@@ -86,8 +94,12 @@ npm run test:browser
 - `test:soak` 随机推进 64 场四人和 32 场二人对局，反复序列化和恢复，校验出牌对应真实手牌、点数守恒与名次。
 - `test:bridge` 启动独立 stdio 客户端，与三个 HTTP 席位完成一场，验证中途重连和终局。
 - `test:browser` 验证开桌、邀请、准备、刷新、打牌同步和后半局的排版。可选设置 `SCREENSHOTS` 为本地输出目录。
+- `test:scene` 在 14 种视口检查首页、桌面和结算，覆盖竖屏大牌、低配设备、三维上下文丢失、减少动效和预览隔离。静态资源测试限制首页传输量为 300 KiB，全部资源传输量为 600 KiB，磁盘体积为 700 KiB。
+- `test:profile` 在固定牌局预热 8 次，再测量 64 次本地选牌与布局耗时。测试前后各执行一次垃圾回收，再记录节点数和 JavaScript 堆。数据不包含完整 GPU 和系统内存。可设置 `PAINT_MODE=lite` 或 `PAINT_MODE=fine` 指定渲染模式，设置 `SCREENSHOTS` 同时保存截图和报告。
 - [GitHub Actions](.github/workflows/checks.yml) 检查应用和发布逻辑。部署默认关闭，显式配置生产环境的仓库可在 `main` 通过 CI 后发布。
 
 ## 上游与许可
+
+毛笔字使用 [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng) 的字形子集，随附 [SIL Open Font License 1.1](web/OFL.txt)。
 
 本仓库 fork 自 [kobalab/Majiang](https://github.com/kobalab/Majiang/tree/bc4fc6a14b340daa811a8c2079aaed4ae4cc5ce5) 的 v2.5.4 基线。`main` 使用独立的中文界面、服务端裁判适配层和外部参赛协议，移除了上游单机应用、内置对手、牌效分析器和预构建资源。上游历史、[变更记录](ChangeLog.md)和 [MIT 许可](LICENSE)保留。第三方依赖各遵循其原有许可证。

@@ -1,7 +1,11 @@
 import { label, tile, winds, meld } from './tiles.mjs';
+import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin } from './scene.mjs';
 
 const el = id => document.getElementById(id);
 const screen = el('screen');
+const icon = name => '<svg class="icon" aria-hidden="true"><use href="#'+name+'"/></svg>';
+const portrait = seat => '<span aria-hidden="true" class="portrait face'+seat+'"></span>';
+let cinema, entryDraft={};
 const code = new URLSearchParams(location.search).get('room');
 const invitation = /^[1-9]\d{5}$/.test(code) ? code : '';
 const base = new URL('./', import.meta.url);
@@ -49,32 +53,43 @@ function toast(message) {
 }
 
 function home(join = !!invitation) {
-  document.body.dataset.phase = 'home';
-  document.title = '大肥鱼雀室 · 日式麻将';
-  el('status').textContent = '友人场';
-  screen.innerHTML = `<section class="welcome">
+  leaveTable();
+  document.body.dataset.phase='home';
+  document.title='大肥鱼雀室 · 日式麻将';
+  el('status').textContent='友人场';
+  const choose=(key,v,content,checked)=>`<label><input type="radio" name="${key}" value="${v}" ${(entryDraft[key]?entryDraft[key]===v:checked)?'checked':''}><span>${content}</span></label>`;
+  screen.innerHTML=`<section class="welcome">
     <div class="intro">
-      <div class="eyebrow"><span class="dot"></span>日式立直麻将</div>
-      <h1>大肥鱼<span>雀室</span></h1>
-      <p>两人对坐，或四人围一桌。<br>把房号发给朋友，也可以邀请大肥鱼。</p>
-      <div class="still" aria-hidden="true">${['m7','m8','m9','p0','s1','z3','z3','z3'].map(p=>tile(p)).join('')}</div>
-      <p class="footnote">友人对局　/　真人优先　/　仅计本场点数</p>
+      <div class="strap"><i></i>日 式 立 直 麻 将<i></i></div>
+      <h1>大肥鱼<span>雀室</span><em aria-hidden="true">友<br>人</em></h1>
+      <div class="signature" aria-hidden="true">FISH <b>✦</b> RIICHI</div>
     </div>
     <form id="entry" class="paper">
-      <div class="tabs">${action('createTab','创建牌桌',join?'':'on')}${action('joinTab','加入牌桌',join?'on':'')}</div>
-      <label>你的昵称<input name="name" required maxlength="24" placeholder="输入桌上显示的名字" autocomplete="off"></label>
-      ${join?`<label>六位房间码<input name="room" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="请输入房间码" value="${invitation}" autocomplete="off"></label>`
+      <div class="tabs">
+        ${action('createTab','创建牌桌',join?'':'on')}
+        ${action('joinTab','加入牌桌',join?'on':'')}
+      </div>
+      <label class="field">你的昵称<span>${icon('user')}<input name="name" required maxlength="24" placeholder="输入桌上显示的名字" autocomplete="off"></span></label>
+      ${join?`<label class="field">六位房间码<span>${icon('room')}<input name="room" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="请输入房间码" autocomplete="off"></span></label>`
         : `<fieldset><legend>牌桌人数</legend><div class="formats">
-          <label><input type="radio" name="size" value="4" checked><span><b>四人</b><small>经典场</small></span></label>
-          <label><input type="radio" name="size" value="2"><span><b>二人</b><small>单挑场</small></span></label>
+          ${choose('size','4','<b>四人</b><small>经典场</small>',true)}
+          ${choose('size','2','<b>二人</b><small>单挑场</small>')}
         </div></fieldset>
         <fieldset><legend>对局长度</legend><div class="formats">
-          <label><input type="radio" name="format" value="east" checked><span><b>东风</b><small>东场</small></span></label>
-          <label><input type="radio" name="format" value="south"><span><b>半庄</b><small>东场、南场</small></span></label>
+          ${choose('format','east',icon('sun')+'<b>东风</b>',true)}
+          ${choose('format','south',icon('moon')+'<b>半庄</b>')}
         </div></fieldset>`}
-      <p class="hint">${join?'提交申请后，等待房主确认。':'25,000 点起 · 允许食断 · 三枚赤五'}</p>
-      <button class="submit" type="submit">${join?'申请入座':'创建牌桌'} <span>→</span></button>
+      <p class="hint">${join?'提交申请后，等待房主确认。':'25,000 点起　·　允许食断　·　三枚赤五'}</p>
+      <button class="submit primary" type="submit">${join?'申请入座':'创建牌桌'}${icon('arrow')}</button>
+      ${action('preview',icon('watch')+'演出预览','watch')}
     </form></section>`;
+  const fields=el('entry').elements;
+  fields.name.value=entryDraft.name??'';
+  if(join) fields.room.value=entryDraft.room??invitation;
+  document.querySelector('.tabs .on').setAttribute('aria-pressed','true');
+}
+function rememberEntry() {
+  Object.assign(entryDraft,Object.fromEntries(new FormData(el('entry'))));
 }
 
 function lobby(s) {
@@ -99,12 +114,12 @@ function lobby(s) {
     : '全员准备后由房主开局。不会自动补位。';
   return `<div class="lobby panel">
     <div class="row lobbyTop"><div><p class="eyebrow">${format(s)} · 房间码</p><h1 class="code">${s.code}</h1></div>
-      <div class="actions">${action('copy','复制邀请链接')}${action('copyCode','复制房号')}</div></div>
+      <div class="actions">${action('copy',icon('copy')+'复制邀请链接')}${action('copyCode','复制房号')}</div></div>
     <div class="row"><h2>已入座 ${seated} / ${s.size}</h2><span class="muted">开局时随机分配座风</span></div>
     <div class="seats">${Array.from({length:s.size},(_,i)=>{
       const p=s.seats[i];
       if (!p) return '<div class="vacancy"><span>＋</span>等待入座</div>';
-      return `<div class="occupied"><span class="seatIcon">${i+1}</span>
+      return `<div class="occupied ${p.ready?'ready':''}">${portrait(i)}
         <div><b>${identity(p)}</b><p>${i===0?'房主 · ':''}${p.id===s.me.id?'你 · ':''}${p.ready?'已准备':'未准备'}</p></div>
         ${s.host && i?action('remove','移出','link',false,p.id):''}</div>`;
     }).join('')}</div>
@@ -122,10 +137,10 @@ function lobby(s) {
 }
 
 function finished(s) {
-  const order = s.seats.map((p,i)=>({...p,rank:s.final.rank[i], score:s.final.scores[i]})).sort((a,b)=>a.rank-b.rank);
+  const order = s.seats.map((p,i)=>({...p,seat:i,rank:s.final.rank[i], score:s.final.scores[i]})).sort((a,b)=>a.rank-b.rank);
   return `<div class="panel end"><div class="eyebrow">${format(s)} · ${s.code}</div>
     <h1>终局排名</h1>${order.map(p=>`<div class="row request ${p.id===s.me.id?'mine':''}">
-    <b>${p.rank} 位　${identity(p)} ${p.id===s.me.id?'（你）':''}</b>
+    <b>${portrait(p.seat)} ${p.rank} 位　${identity(p)} ${p.id===s.me.id?'（你）':''}</b>
     <strong>${num(p.score)} 点</strong></div>`).join('')}
     <div class="actions">${action('result','复制战报')}${action('home','返回雀室','primary')}</div></div>`;
 }
@@ -141,22 +156,29 @@ function river(tiles, latest, columns) {
   return rows;
 }
 
-function resultPanel(b) {
-  const r = b.outcome;
-  const label = r.type === 'draw' ? translate(r.reason) :
-    winds[r.winner]+'家'+tags[r.type]+'　'+num(r.value)+' 点';
-  const detail = r.type === 'draw' ? '' :
-    `<p>${r.yakuman?r.yakuman+' 倍役满':r.han+' 番 '+(r.fu?r.fu+' 符':'')}${r.type==='ron'?' · '+winds[r.from]+'家放铳':''}</p>
-     <div class="winHand">${r.tiles.map(p=>tile(p)).join('')}${r.melds.map(meld).join('')}</div>
-     <p>${r.yaku.map(p=>translate(p.name)+' '+p.han).join(' · ')}</p>
-     ${r.ura.length?'<div class="ura">里宝指示 '+r.ura.map(p=>tile(p)).join('')+'</div>':''}`;
-  return `<section class="settle"><h2>${label}</h2>${detail}
-    <div class="deltas">${r.delta.map((n,i)=>`<div>${winds[i]}家
+function resultPanel(s) {
+  const b=s.board, r=b.outcome, draw=r.type==='draw';
+  const title=draw?translate(r.reason):tags[r.type];
+  const winner=draw?null:b.players[r.winner];
+  const who=draw?'':s.seats[winner.seat];
+  const detail=draw?'':`<div class="victor">
+    <div><b>${winds[r.winner]}家 · ${identity(who)}</b>
+    <p>${r.yakuman?'':r.han+' 番 '+(r.fu?r.fu+' 符':'')}${r.type==='ron'?' '+winds[r.from]+'家放铳':''}</p></div>
+    <strong>${num(r.value)}<small> 点</small></strong></div>
+    <div class="winHand">${r.tiles.map((p,i)=>tile(p,i===r.tiles.length-1?'won':'')).join('')}${r.melds.map(meld).join('')}</div>
+    <p class="yaku">${r.yaku.map(p=>'<span>'+translate(p.name)+' '+p.han+'</span>').join('')}</p>
+    ${r.ura.length?'<div class="ura">里宝指示 '+r.ura.map(p=>tile(p)).join('')+'</div>':''}`;
+  return `<section class="settle"><div class="scorePaper">
+    <div class="resultHead ${r.type}">
+      ${draw?'':'<i aria-hidden="true" class="shot face'+winner.seat+'"></i>'}
+      <h2>${title}</h2>${draw?'':'<span>'+limitName(r)+'</span>'}
+    </div>${detail}
+    <div class="deltas">${r.delta.map((n,i)=>`<div class="${i===b.wind?'mine':''}">${winds[i]}家${i===b.wind?' · 你':''}
       <b class="${n<0?'down':'up'}">${n>0?'+':''}${num(n)}</b>
       <small>${num(b.players[i].score+n)}</small></div>`).join('')}</div>
-    <p class="hint">收支含本场及供托。下方为结算后点数。</p>
-    ${b.turn?action('move','继续 · <span class="clock"></span>','primary',false,b.turn.options[0].id):'等待其他玩家确认'}
-  </section>`;
+    <p class="hint">收支含本场及供托，底行为结算后点数。</p>
+    ${cinema?'':b.turn?action('move','继续 · <span class="clock"></span>','primary',false,b.turn.options[0].id):'等待其他玩家确认'}
+  </div></section>`;
 }
 function hand(b) {
   const options = b.turn?.options ?? [];
@@ -166,7 +188,7 @@ function hand(b) {
     const move = valid.find(o=>o.tile===p && o.drawn===!!drawn);
     const cls = 'pick' + (drawn?' drawn':'') + (selection===i?' selected':'');
     return `<button type="button" aria-label="${drawn?'摸入':''}${label(p)}" class="${cls}" data-op="pick"
-      data-index="${i}" data-id="${move?.id??''}" ${move?'':'disabled'}>${tile(p)}</button>`;
+      aria-pressed="${selection===i}" data-index="${i}" data-id="${move?.id??''}" ${move?'':'disabled'}>${tile(p)}</button>`;
   }).join('');
   return '<div class="rack">'+rack+'</div>';
 }
@@ -196,45 +218,76 @@ function controls(b) {
 
 function play(s) {
   const b=s.board;
-  const duel=s.size===2;
+  const size=s.size??b.players.length,duel=size===2;
   const directions=duel?['bottom','top']:['bottom','rightSeat','top','leftSeat'];
   const last=b.events.at(-1);
-  const cue = last?.kind==='discard' ? winds[last.wind]+'家打出 '+label(last.tile) :
-    last?.kind==='meld' ? winds[last.wind]+'家鸣牌' : last?.kind==='indicator' ? '翻开杠宝牌' : '配牌完成';
+  const cue = last?.kind==='discard' ? winds[last.wind]+(last.tile.includes('*')?'家立直 · ':'家打出 ')+label(last.tile) :
+    last?.kind==='meld' ? winds[last.wind]+'家'+callName(last.meld) : last?.kind==='indicator' ? '翻开杠宝牌' : '配牌完成';
   const chairs=b.players.map(p=>{
     const who=s.seats[p.seat];
-    const dir=directions[(p.wind-b.wind+s.size)%s.size];
+    const dir=directions[(p.wind-b.wind+size)%size];
     const lastDiscard=last?.kind==='discard' && p.wind===last.wind;
     const density=p.discards.length>(duel?42:24)?' packed':p.discards.length>(duel?28:18)?' long':'';
     // A public count derived only from visible melds, never other hands.
     const backs=dir==='bottom'?'':'<div class="backs '+dir+'" aria-hidden="true">'
       + '<i></i>'.repeat(13 - 3*p.melds.length) + '</div>';
-    return `${backs}<div class="chair ${dir} ${p.wind===b.activeWind?'active':''}">
-      <b class="wind">${winds[p.wind]}</b><div class="player"><div>${identity(who)}</div>
+    return `${backs}<div data-wind="${p.wind}" class="chair ${dir} ${p.wind===b.activeWind?'active':''}">
+      ${portrait(p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${identity(who)}</div>
       <strong>${num(p.score)}</strong>${p.riichi?' <small class="stick">立直</small>':''}</div></div>
-      <div class="river ${dir}${density}">${river(p.discards,lastDiscard,duel?14:6)}</div>
+      <div class="river ${dir}${density}" data-wind="${p.wind}">${river(p.discards,lastDiscard,duel?14:6)}</div>
       <div class="melds ${dir}">${p.melds.map(meld).join('')}</div>`;
   }).join('');
-  return `<div class="tableView${duel?' duel':''}"><section class="felt">
-    <div class="tableName"><b>${format(s)}</b><br>房间 ${s.code}</div>
+  return `<div class="tableView${duel?' duel':''}"><section class="felt" aria-label="麻将桌">
+    <div class="wake" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="tableName"><b>${format(s)}</b><br>${cinema?'演出预览':'房间 '+s.code}</div>
     <div class="indicator">宝牌指示<span>${b.indicators.map(p=>tile(p)).join('')}</span></div>
-    <div class="center"><strong>${winds[b.round]}${'一二三四'[b.hand]}局</strong>
-    <span>余 ${b.remaining} 张</span><small>${b.honba} 本场 · ${b.sticks} 供托</small></div>
+    <div class="center turn-${directions[(b.activeWind-b.wind+size)%size]}"><strong>${winds[b.round]}${'一二三四'[b.hand]}局</strong>
+    <span>余 <b>${b.remaining}</b> 张</span><small><i class="ten"></i> ${b.honba} 本场 <i class="thousand"></i> ${b.sticks} 供托</small></div>
     ${chairs}
-    <div class="current">${cue}</div>
-    ${b.outcome?resultPanel(b):''}
+    <div class="current" role="status">${cue}</div>
+    ${b.outcome?resultPanel(s):''}
   </section>
-  ${b.outcome?'':`<div id="controls" class="controls">${controls(b)}</div>${hand(b)}`}
+  ${cinema?cinema.controls():b.outcome?'':`<div id="controls" class="controls">${controls(b)}</div>`}
+  ${b.outcome?'':hand(b)}
   </div>`;
 }
 
-function render() {
+function displayTable(snapshot, previous) {
+  const origin=throwOrigin(snapshot,previous);
+  screen.innerHTML=play(snapshot);
+  showTable(screen.firstElementChild,snapshot,previous,origin);
+}
+
+// Selecting a tile is local. Keep the river, portraits, canvas and focused
+// buttons intact. Only a change of legal actions needs a new rack.
+function refreshChoice(rebuild=false) {
+  const b=state.board;
+  if(rebuild) screen.querySelector('.rack').outerHTML=hand(b);
+  else for (const pick of screen.querySelectorAll('.pick')) {
+    const on=selection===Number(pick.dataset.index);
+    if(pick.classList.contains('selected')!==on){
+      pick.classList.toggle('selected',on);
+      pick.setAttribute('aria-pressed',String(on));
+    }
+  }
+  el('controls').innerHTML=controls(b);
+  tick();
+  selectTile(rebuild);
+}
+
+function render(previous) {
+  if (previous?.phase!==state.phase) el('toast').hidden=true;
   document.body.dataset.phase=state.phase;
   document.title='房间 '+state.code+' · 大肥鱼雀室';
   el('status').textContent='已连接';
-  if (state.phase==='playing') screen.innerHTML=play(state);
-  else if (state.phase==='finished') screen.innerHTML=finished(state);
-  else screen.innerHTML=lobby(state);
+  if (state.phase==='playing') {
+    if (!previous?.board || previous.board.serial!==state.board.serial || previous.board.turn?.id!==state.board.turn?.id)
+      displayTable(state,previous);
+  }
+  else {
+    leaveTable();
+    screen.innerHTML=state.phase==='finished'?finished(state):lobby(state);
+  }
   tick();
 }
 function tick() {
@@ -242,7 +295,10 @@ function tick() {
   if (!turn) return;
   const sec=Math.max(0,Math.ceil((turn.deadline-Date.now()-offset)/1000));
   document.querySelectorAll('.clock').forEach(e=>{
+    if (e.textContent===sec+' 秒') return;
     e.textContent=sec+' 秒';
+    const seconds=state.board.outcome?18:turn.options.some(o=>o.kind==='pass')?8:30;
+    e.style.setProperty('--time',Math.min(1,sec/seconds)+'turn');
     e.classList.toggle('urgent', sec<=4);
   });
 }
@@ -254,8 +310,9 @@ function accept(next, force=false) {
   el('status').textContent='已连接';
   if (!force && next.revision === state?.revision) return;
   if (state?.board?.turn?.id!==next.board?.turn?.id) { selection=null; declaring=false; }
+  const previous=state;
   state=next;
-  render();
+  render(previous);
 }
 
 async function api(path, body, token, signal) {
@@ -357,10 +414,14 @@ async function copy(value,message='已复制') {
 async function click(btn) {
   const {op,id}=btn.dataset;
   if (op==='joinTab'||op==='createTab') {
-    const value=el('entry').elements.name.value;
+    rememberEntry();
     home(op==='joinTab');
-    el('entry').elements.name.value=value;
     return;
+  }
+  if (cinema) return cinema.command(op);
+  if (op==='preview' && !state && !session) {
+    rememberEntry();
+    return preview();
   }
   if (op==='home') return reset();
   if (!state) return;
@@ -373,9 +434,9 @@ async function click(btn) {
     return copy(['大肥鱼雀室 · '+format(state), ...lines].join('\n'));
   }
   if (op==='leave' && state.host && !confirm('解散后所有人都将离开这张牌桌，确定解散吗？')) return;
-  if (op==='declare') { declaring=!declaring; selection=null; render(); return; }
+  if (op==='declare') { declaring=!declaring; selection=null; refreshChoice(true); return; }
   if (op==='pick' && selection!==Number(btn.dataset.index)) {
-    selection=Number(btn.dataset.index); render(); return;
+    selection=Number(btn.dataset.index); refreshChoice(); return;
   }
   if (op==='move'||op==='pick') {
     const turn=state.board?.turn;
@@ -384,6 +445,20 @@ async function click(btn) {
   }
   if (op==='accept') return submit({op,id,replaceId:state.prioritySeat || undefined});
   return submit({op,id,ready:!state.me.ready});
+}
+
+async function preview() {
+  const {showcase}=await import('./showcase.mjs');
+  if(state||session||cinema) return;
+  const join=!!el('entry')?.elements.room;
+  cinema=showcase(displayTable,()=>{
+    cinema=null;
+    if (new URLSearchParams(location.search).has('preview')) history.replaceState(null,'',base.pathname);
+    home(join);
+  });
+  document.body.dataset.phase='playing';
+  el('status').textContent='本地预览';
+  cinema.start();
 }
 
 async function exclusive(run) {
@@ -398,6 +473,7 @@ screen.addEventListener('click',event=>{
   const btn=event.target.closest('button[data-op]');
   if(btn && !btn.disabled) exclusive(()=>click(btn));
 });
+setupScene();
 el('rules').onclick=()=>el('guide').showModal();
 el('dismiss').onclick=()=>el('guide').close();
 window.addEventListener('pageshow',e=>{if(e.persisted && session) sync();});
@@ -409,4 +485,10 @@ try {
 if (session) {
   screen.innerHTML='<div class="wait"><h2>正在返回牌桌…</h2></div>';
   sync();
+} else if (!invitation && new URLSearchParams(location.search).get('preview')==='1') {
+  // A direct preview doesn't need to download or decode the title illustration.
+  exclusive(async()=>{
+    try { await preview(); }
+    catch(error) { home(false); throw error; }
+  });
 } else home();

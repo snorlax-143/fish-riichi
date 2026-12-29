@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkLayout } from './layout.mjs';
 import { chromium } from 'playwright-core';
 import { createTableServer } from '../server/http.mjs';
 
@@ -23,30 +24,6 @@ const shot = async (page, name) => {
 };
 const button = (page, op) => page.locator('[data-op="' + op + '"]').first();
 const phase = (page, name) => page.locator('body[data-phase="' + name + '"]').waitFor();
-async function checkLayout(page) {
-  const conflicts = await page.evaluate(() => {
-    const items = [];
-    const issues = [];
-    const area = document.querySelector('.felt').getBoundingClientRect();
-    for (const node of document.querySelectorAll('.chair,.backs,.center,.tableName,.current,.indicator,.river .tile,.melds .meld')) {
-      const parent = node.closest('.river,.melds') ?? node;
-      const rect = node.getBoundingClientRect();
-      if (rect.left < area.left-1 || rect.top < area.top-1 || rect.bottom>area.bottom+1 || rect.right>area.right+1) {
-        issues.push(parent.className + ' is clipped');
-      }
-      for (const [group,previous] of items) {
-        if (group===parent) continue;
-        if (Math.min(previous.right,rect.right)-Math.max(previous.left,rect.left)>1
-          && Math.min(previous.bottom,rect.bottom)-Math.max(previous.top,rect.top)>1) {
-          issues.push(group.className + ' overlaps ' + parent.className);
-        }
-      }
-      items.push([parent,rect]);
-    }
-    return [...new Set(issues)];
-  });
-  assert.deepEqual(conflicts, [], page.viewportSize().width + 'px: ' + conflicts.join(', '));
-}
 const screens = [
   {width:1320,height:850}, {width:390,height:844},
   {width:844,height:390}, {width:360,height:780},
@@ -106,7 +83,10 @@ try {
     await checkLayout(p);
   }
   const chosen=dealer.locator('.pick.drawn:enabled');
+  const priorRiver=await dealer.locator('.river.bottom').elementHandle();
   await chosen.click();
+  assert(await priorRiver.evaluate(r=>r.isConnected),'local selection rebuilt the table');
+  await priorRiver.dispose();
   await dealer.locator('.pick.drawn.selected').waitFor();
   await button(dealer,'move').last().waitFor();
   await dealer.locator('[data-op=move]').filter({hasText:'打出'}).click();

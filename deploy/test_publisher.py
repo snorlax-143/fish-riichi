@@ -73,7 +73,7 @@ class PublisherTests(unittest.TestCase):
                 release.verify_run(sha,'12')
 
     def test_only_runtime_files_are_selected(self):
-        files = {str(f.relative_to(source.parent.parent)) for d in ('server','web')
+        files = {f.relative_to(source.parent.parent).as_posix() for d in ('server','web')
                  for f in (source.parent.parent/d).glob('*') if f.is_file()}
         self.assertEqual(release.FILES,files|{'package.json','package-lock.json','LICENSE'})
         tar = io.BytesIO()

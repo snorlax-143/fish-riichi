@@ -45,6 +45,8 @@ jobs:
           test -x "$CHROMIUM_PATH"
           npm run test:browser
           TEST_BASE_PATH=/ npm run test:browser
+          npm run test:scene
+          npm run test:profile
 
   deploy:
     needs: test

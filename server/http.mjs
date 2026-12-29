@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { Problem, Platform } from './platform.mjs';
 
 const root = new URL('../web/', import.meta.url);
@@ -10,7 +12,45 @@ const staticTypes = {
   '/app.mjs': 'text/javascript; charset=utf-8',
   '/tiles.mjs': 'text/javascript; charset=utf-8',
   '/fish.svg': 'image/svg+xml',
+  '/scene.mjs': 'text/javascript; charset=utf-8',
+  '/porcelain.mjs': 'text/javascript; charset=utf-8',
+  '/showcase.mjs': 'text/javascript; charset=utf-8',
+  '/harbor.webp': 'image/webp',
+  '/pond.webp': 'image/webp',
+  '/portraits.webp': 'image/webp',
+  '/seats.webp': 'image/webp',
+  '/brush.woff2': 'font/woff2',
+  '/OFL.txt': 'text/plain; charset=utf-8',
 };
+
+// One bounded, public bundle per process. Never compress or cache room responses.
+let bundle;
+function staticBundle() {
+  return bundle ??= new Map(Object.entries(staticTypes).map(([path,type])=>{
+    const data = readFileSync(new URL(path === '/' ? 'index.html' : path.slice(1),root));
+    const gzip = type.startsWith('text/') && data.length>1024 ? gzipSync(data,{level:9}) : null;
+    const etag = 'W/"' + createHash('sha256').update(data).digest('base64url') + '"';
+    return [path,{type,data,gzip,etag}];
+  }));
+}
+
+function serveAsset(req,res,file,entry) {
+  if (!entry) {
+    res.setHeader('Cache-Control','private, no-cache');
+    res.setHeader('ETag', file.etag);
+  }
+  if (file.gzip) res.setHeader('Vary','Accept-Encoding');
+  if (!entry && req.headers['if-none-match']===file.etag) {
+    res.writeHead(304);
+    return res.end();
+  }
+  const gzip=file.gzip && (req.headers['accept-encoding']??'').split(',').some(v=>
+    /^\s*gzip\s*(?:;\s*q=(?:1(?:\.0+)?|0\.\d*[1-9]\d*))?\s*$/i.test(v));
+  if (gzip) res.setHeader('Content-Encoding','gzip');
+  const body=gzip?file.gzip:file.data;
+  res.writeHead(200,{'Content-Type':file.type,'Content-Length':body.length});
+  res.end(body);
+}
 
 function headers(res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -18,7 +58,7 @@ function headers(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'");
 }
 
 function respond(res, status, body) {
@@ -121,8 +161,7 @@ export function createTableServer({
     });
   }
   const table = new Platform({filename, limit, clock, changed, fishKey});
-  const assets = new Map(Object.entries(staticTypes).map(([path, type]) =>
-    [path, {type, data: readFileSync(new URL(path === '/' ? 'index.html' : path.slice(1), root))}]));
+  const assets = staticBundle();
 
   function wait(res, code, token, id, untilTurn) {
     const bucket = waiters.get(code) ?? new Set();
@@ -172,9 +211,7 @@ export function createTableServer({
     }
     if (!url.pathname.startsWith(basePath)) throw new Problem('not_found',404);
     if (get && assets.has(path)) {
-      const file = assets.get(path);
-      res.writeHead(200, {'Content-Type': file.type});
-      return res.end(file.data);
+      return serveAsset(req,res,assets.get(path),path==='/');
     }
     if (get && path === '/healthz') return respond(res, 200, {ok: true});
     if (!get && req.method !== 'POST') throw new Problem('method', 405);

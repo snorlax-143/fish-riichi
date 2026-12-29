@@ -1,0 +1,244 @@
+// All scenes run on an ephemeral loopback origin. Synthetic preview frames
+// never connect to a room or an external participant.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { once } from 'node:events';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTableServer } from '../server/http.mjs';
+import { frame } from '../web/showcase.mjs';
+import { checkLayout } from './layout.mjs';
+
+const out=process.env.SCREENSHOTS;
+if (out) mkdirSync(out,{recursive:true});
+const app=createTableServer({basePath:'/riichi/'});
+app.server.listen(0,'127.0.0.1');
+await once(app.server,'listening');
+const base=`http://127.0.0.1:${app.server.address().port}/riichi/`;
+const sizes=[[320,568],[360,780],[390,844],[430,932],[667,375],[844,390],[915,412],
+  [768,1024],[820,1180],[1024,600],[1280,720],[1320,850],[1920,1080],[2560,1440]];
+let browser, page;
+const errors=[],requests=new Set();
+const shot=async name=>{
+  if(out) await page.screenshot({path:join(out,name+'.png'),fullPage:true});
+};
+const op=async name=>page.locator('[data-op="'+name+'"]').click();
+const resize=async (width,height)=>{
+  await page.setViewportSize({width,height});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+};
+const settings=async action=>{
+  await page.locator('#settings').click();
+  await action();
+  await page.locator('#preferences button').click();
+};
+async function checkHand(wide) {
+  const {width,rows}=await page.evaluate(()=>{
+    const rects=[...document.querySelectorAll('.pick')].map(el=>el.getBoundingClientRect());
+    return {width:rects[0].width,rows:new Set(rects.map(r=>r.top)).size};
+  });
+  assert.equal(rows,wide?2:1);
+  assert(wide?width>=40:width<30);
+  await checkLayout(page);
+}
+async function open(opts={}){
+  page=await browser.newPage({viewport:{width:1320,height:850},locale:'zh-CN',...opts});
+  page.setDefaultTimeout(8000);
+  page.on('pageerror',err=>errors.push(err.message));
+  page.on('console',msg=>{if (msg.type()==='error') errors.push(msg.text());});
+  page.on('response',response=>{if(response.status()>=400) errors.push('HTTP '+response.status());});
+  await page.route('**/*',route=>{
+    const url=route.request().url();
+    if (!url.startsWith(base) || url.includes('/api/')) {
+      errors.push('non-static request during preview');
+      return route.abort();
+    }
+    requests.add(url.slice(base.length));
+    return route.continue();
+  });
+}
+try {
+  // The software backend exercises the exact same shader in GPU-less CI.
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,
+    args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+  await open();
+  await page.goto(base);
+  await page.waitForSelector('#entry');
+  await page.evaluate(()=>document.fonts.ready);
+  assert(!requests.has('porcelain.mjs')&&!requests.has('pond.webp')&&!requests.has('portraits.webp')&&!requests.has('seats.webp'));
+  // A two-core CI worker would otherwise pick the lightweight mode by design.
+  await settings(async()=>page.locator('.quality label:has([value=fine])').click());
+  for(const [width,height] of sizes){
+    await resize(width,height);
+    const issues=await page.evaluate(()=>{
+      const submit=document.querySelector('.submit').getBoundingClientRect();
+      const title=document.querySelector('.intro h1').getBoundingClientRect();
+      const form=document.querySelector('.paper').getBoundingClientRect();
+      return [
+        document.documentElement.scrollWidth>innerWidth+1 && 'overflow',
+        submit.bottom>innerHeight+1 && 'submit below fold',
+        title.right>form.left && title.bottom>form.top+2 && 'title covered by form',
+      ].filter(Boolean);
+    });
+    assert.deepEqual(issues,[],width+' home '+issues.join(', '));
+    if([390,844,1320].includes(width)) await shot('harbor-'+width);
+  }
+  await resize(1320,850);
+  await page.fill('[name=name]','海灯');
+  await page.locator('label:has([name=size][value="2"])').click();
+  await page.locator('label:has([name=format][value=south])').click();
+  await op('joinTab');
+  await page.fill('[name=room]','123456');
+  await op('createTab');
+  await op('preview');
+  await op('pause');
+  await page.waitForSelector('.painted');
+  await page.waitForSelector('.portraitsReady');
+  assert.equal(await page.locator('canvas').count(),1);
+  await page.waitForFunction(()=>!document.querySelector('.banner'));
+  await shot('pond');
+  await op('next');
+  await resize(390,844);
+  await checkHand(true);
+  const sideTile=await page.locator('.river.leftSeat .tile').first().boundingBox();
+  assert(sideTile.height>=18,'side river is too small on a portrait phone');
+  await settings(async()=>page.locator('#wideHand').uncheck());
+  await checkHand(false);
+  await settings(async()=>page.locator('#wideHand').check());
+  await checkHand(true);
+  await resize(1320,850);
+  await op('next');
+  assert.equal(await page.locator('.melds.rightSeat .tile').count(),3);
+  assert.equal(await page.locator('.melds.rightSeat .sideways').count(),1);
+  assert.equal(await page.locator('.river .called').count(),1);
+  for(let i=0;i<3;i++) await op('next');
+  // Capture the fully revealed cut-in at the same timestamp, even under
+  // software rendering or a heavily loaded CI runner.
+  const title=await page.evaluate(()=>{
+    document.querySelector('[data-op=next]').click();
+    const cut=document.querySelector('.banner.cut');
+    for(const anim of cut.getAnimations({subtree:true})) {
+      anim.pause();
+      anim.currentTime=440;
+    }
+    return cut.querySelector('strong').textContent;
+  });
+  assert.equal(title,'立直');
+  await shot('riichi-call');
+  await page.evaluate(()=>document.querySelector('.banner.cut').getAnimations({subtree:true}).forEach(a=>a.play()));
+  await page.waitForFunction(()=>!document.querySelector('.banner'));
+  assert.equal(await page.locator('.river .sideways').count(),1);
+  for (const [width,height] of sizes) {
+    await resize(width,height);
+    await checkLayout(page);
+    if([390,844,1320,1920].includes(width)) await shot('riichi-'+width);
+  }
+  for(let i=0;i<4;i++) await op('next');
+  await page.waitForFunction(()=>!document.querySelector('.banner'));
+  assert.equal(await page.locator('.resultHead span').innerText(),'跳满');
+  assert.equal(await page.locator('.winHand .tile').count(),14);
+  assert.equal(await page.locator('.winHand .won').count(),1);
+  for(const [width,height] of sizes) {
+    await resize(width,height);
+    const ok=await page.evaluate(()=>{
+      const shot=document.querySelector('.resultHead .shot');
+      const scroll=document.querySelector('.settle');
+      return parseFloat(getComputedStyle(shot,'::before').left)===0 &&
+        scroll.scrollWidth<=scroll.clientWidth+1 && scroll.scrollHeight<=scroll.clientHeight+1;
+    });
+    assert(ok,width+' settlement clipped');
+    if ([390,844,1320].includes(width)) await shot('settlement-'+width);
+  }
+  await resize(1320,850);
+  await op('replay');await op('pause');
+  await settings(async()=>{
+    await page.locator('[for=quiet],.option:has(#quiet)').first().click();
+    await page.locator('#plain').check();
+    await page.locator('.quality label:has([value=lite])').click();
+  });
+  assert.equal(await page.locator('canvas').count(),0);
+  assert.equal(await page.locator('body.lite.plain.quiet').count(),1);
+  assert.equal(await page.locator('.portraitsReady').count(),0);
+  for (let i=0;i<6;i++) await op('next');
+  assert.equal(await page.locator('.cut,.burst,.land,.arrive').count(),0);
+  await checkLayout(page);
+  await shot('quiet');
+  await settings(async()=>page.locator('.quality label:has([value=fine])').click());
+  await page.waitForSelector('.painted');
+  await page.evaluate(()=>{
+    const gpu=document.querySelector('canvas').getContext('webgl2');
+    gpu.getExtension('WEBGL_lose_context').loseContext();
+  });
+  await page.waitForFunction(()=>document.body.dataset.renderer==='svg');
+  assert.equal(await page.locator('.painted,canvas').count(),0);
+  assert.equal(await page.locator('.rack .tile svg').count(),13);
+  await op('exitPreview');
+  assert.equal(await page.locator('[name=name]').inputValue(),'海灯');
+  assert.equal(await page.locator('[name=size]:checked').inputValue(),'2');
+  assert.equal(await page.locator('[name=format]:checked').inputValue(),'south');
+  await op('joinTab');
+  assert.equal(await page.locator('[name=room]').inputValue(),'123456');
+  assert.equal(await page.evaluate(()=>sessionStorage.length),0);
+  await page.close();
+  requests.clear();
+  await open({reducedMotion:'reduce',deviceScaleFactor:2,viewport:{width:390,height:844}});
+  await page.addInitScript(()=>{
+    localStorage.setItem('fish-paint-v1','fine');
+    const get=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl2'?null:get.call(this,kind,...args);};
+  });
+  await page.goto(base+'?preview=1');
+  await op('pause');
+  await page.waitForFunction(()=>document.querySelector('#paintState').textContent.includes('无法'));
+  assert.equal(await page.locator('body.quiet').count(),1);
+  assert(!requests.has('portraits.webp'));
+  assert.equal(await page.locator('canvas').count(),0);
+  await checkLayout(page);
+  await op('exitPreview');
+  assert.equal(page.url(),base);
+  await page.goto(base+'?room=123456&preview=1');
+  assert.equal(await page.locator('[name=room]').inputValue(),'123456');
+  await page.close();
+  requests.clear();
+  await open({viewport:{width:390,height:844}});
+  await page.addInitScript(()=>Object.defineProperty(navigator,'hardwareConcurrency',{value:2}));
+  await page.goto(base+'?preview=1');
+  await op('pause');
+  assert.equal(await page.locator('body.lite .rack .tile').count(),14);
+  assert(!requests.has('portraits.webp')&&!requests.has('porcelain.mjs')&&!requests.has('harbor.webp'));
+  await checkHand(true);
+  // A full set of reactions can wrap onto a second line on a small phone.
+  // Feed this tab an isolated fixture, never a real seat or a live API.
+  const state=structuredClone(frame(5));
+  Object.assign(state,{code:'135790',revision:7,now:Date.now()});
+  state.board.draw=null;
+  state.board.tiles.pop();
+  state.seats[2].name='友人场长昵称测试第十二位';
+  state.board.players[2].riichi=true;
+  state.board.indicators=['p1','z1','m4','s5','s8'];
+  state.board.turn={id:'test',deadline:Date.now()+8000,options:[
+    {kind:'ron'},{kind:'pon',meld:'p555+'},{kind:'chi',meld:'p345-'},{kind:'chi',meld:'p45-6'},{kind:'pass'},
+  ].map((o,i)=>({...o,id:String(i)}))};
+  await page.route(base+'api/rooms/135790*',route=>{
+    if (route.request().url().includes('?since=')) return;
+    return route.fulfill({json:{state}});
+  });
+  await page.evaluate(()=>sessionStorage.setItem('fish-riichi-seat-v1/riichi',
+    JSON.stringify({room:'135790',token:'a'.repeat(43)})));
+  await page.goto(base);
+  await page.waitForSelector('#controls');
+  assert.equal(await page.locator('#controls button').count(),5);
+  for(const [width,height] of [[320,568],[350,700],[430,860],[600,800],[660,980]]){
+    await resize(width,height);
+    await checkLayout(page);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS • '+sizes.length+' viewports, hand visibility, isolated preview, WebGL, context loss, SVG and reduced motion');
+} catch(error) {
+  if(page&&!page.isClosed()) await shot('scene-failure').catch(()=>{});
+  console.error(errors.slice(0,3));
+  throw error;
+} finally {
+  await browser?.close();
+  await app.close();
+}

@@ -33,6 +33,9 @@ FILES = {
     'server/main.mjs', 'server/referee.mjs', 'server/http.mjs', 'server/platform.mjs',
     'server/duel.mjs', 'server/invites.mjs',
     'web/index.html', 'web/app.mjs', 'web/tiles.mjs', 'web/table.css', 'web/fish.svg',
+    'web/scene.mjs', 'web/porcelain.mjs', 'web/showcase.mjs',
+    'web/harbor.webp', 'web/pond.webp', 'web/portraits.webp', 'web/brush.woff2', 'web/OFL.txt',
+    'web/seats.webp',
 }
 CORE = '@kobalab/majiang-core'
 CORE_PATH = 'node_modules/' + CORE
