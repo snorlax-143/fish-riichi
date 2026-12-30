@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Referee, standardTiming } from './referee.mjs';
 import { Duel } from './duel.mjs';
+import { previewHand } from './hand.mjs';
 import { Invitations, prioritySeat, releaseFish, fishName } from './invites.mjs';
 
 export class Problem extends Error {
@@ -244,6 +245,31 @@ export class Platform {
   state(code, token) {
     const room = this.load(code);
     return this.view(room, identify(room, token));
+  }
+
+  yaku(code, token, input) {
+    const room=this.load(code);
+    const person=identify(room,token);
+    const seat=room.seats.indexOf(person);
+    check(seat>=0,'not_seated',403);
+    check(room.phase==='playing','not_playing',409);
+    check(Object.keys(input).every(k=>k==='serial'||k==='actionId'),'invalid_request');
+    const game=room.game, b=game.view(seat);
+    check(input.serial===b.serial,'wrong_turn',409);
+    let action;
+    if(input.actionId!==undefined){
+      action=b.turn?.options.find(o=>o.id===input.actionId && ['discard','riichi'].includes(o.kind));
+      check(action,'invalid_action',409);
+    }
+    const w=b.wind, first=game.first?.[w]??game._diyizimo;
+    const lizhi=game._lizhi[w];
+    const rinshan=game._status==='gangzimo';
+    const ron=b.turn?.options.some(o=>o.kind==='ron');
+    // Only pass this seat's rule flags. Never flip the wall or peek at ura.
+    const flags={first,lizhi,passed:game.passed?.[w]??!game._neng_rong?.[w],
+      win:{lizhi,yifa:game._yifa[w],qianggang:game._status==='gang',lingshang:rinshan,
+        haidi:b.remaining||rinshan?0:ron?2:1,tianhu:!ron&&first?(w===0?1:2):0}};
+    return {serial:b.serial,...previewHand(b,action,flags)};
   }
 
   command(code, token, body) {

@@ -26,6 +26,8 @@
 
 升级到三维牌桌前，需要先核对并更新宿主发布程序的 `FILES` 清单，包含新增的场景模块、WebP 插画、WOFF2 字体和许可文件。用 `python3 -I deploy/test_publisher.py` 核对清单与运行目录一致。保留旧发布程序和上一版应用的回退路径。发布后验证子路径首页、`?preview=1` 和 `healthz`，预览无需在正式环境开桌。
 
+首次上线局内役种速查时，宿主发布程序的 `FILES` 还须含 `server/hand.mjs`、`web/yaku.mjs` 和 `web/yaku.css`。云端只提供裁判和本席位的只读预览，不部署参赛端的牌效分析或模型。
+
 ## 大肥鱼参赛端
 
 此项可选。使用已安装 DSH 与 MCP 适配器的独立 Linux 账号。牌桌没有模型密钥。QQ 插件只需调用本机 Unix socket。连接器主动访问牌桌，不开放公网入站端口。
@@ -41,7 +43,7 @@ Environment=FISH_KEY_FILE=%d/fish-key
 
 3. 在参赛机使用[专用配置生成器](clients.md#dsh-参赛端)生成 `~/.config/fish-riichi/participant.cordis.yml`。指定完整的 HTTPS 牌桌地址，席位文件为 `~/.local/state/fish-riichi/seat.local.json` 的绝对路径。两个目录设为 0700。
 4. 参赛账号需预装 `~/.local/bin/dsh-riichi`。它以六位房号为唯一参数，恢复既有席位并在 `dsh-riichi.service` 用户单元中运行玩家。`--status` 只核对已有席位并清理已失效的凭据。连接器不提供出牌算法。
-5. 部署 [participant](../participant/) 下的 `connector.mjs`、`player.mjs`、`timed-batch.mjs`、`diary.mjs` 到 `~/.local/lib/fish-riichi/`。在同目录按根目录的 `package.json`、`package-lock.json` 执行 `npm ci --omit=dev --ignore-scripts`。配套升级 `bridge/stdio.mjs`，在参赛机单独安装 `bridge` 依赖。玩家使用 `~/.config/fish-riichi/dsh-only.cordis.yml` 隔离通用工具和会话保存。创建可执行的 `connector` 启动脚本，用 Node 24 的绝对路径执行连接器并透传参数。将[用户单元](../participant/fish-riichi-invites.service)放到 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now fish-riichi-invites.service`。
+5. 部署 [participant](../participant/) 下的 `connector.mjs`、`player.mjs`、`course.mjs`、`timed-batch.mjs`、`diary.mjs` 到 `~/.local/lib/fish-riichi/`。在同目录按根目录的 `package.json`、`package-lock.json` 执行 `npm ci --omit=dev --ignore-scripts`。配套升级 `bridge/stdio.mjs`，在参赛机单独安装 `bridge` 依赖。以 `bridge/` 的上一级为起点，保持 `participant/strategy.mjs` 和 `server/hand.mjs` 的相对路径，并保证 Node 可以向上解析规则库。首次安装时先放好这些模块，再切换到新版 `stdio.mjs` 和 `player.mjs`。普通外接牌手没有受信票据，不加载本地教练。玩家使用 `~/.config/fish-riichi/dsh-only.cordis.yml` 隔离通用工具和会话保存。创建可执行的 `connector` 启动脚本，用 Node 24 的绝对路径执行连接器并透传参数。将[用户单元](../participant/fish-riichi-invites.service)放到 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now fish-riichi-invites.service`。
 6. 同账号 QQ 插件只访问 `~/.local/state/fish-riichi/invites.sock`，权限为 0600。命令行可用 `connector --invite 123456` 申请席位。网页房主直接邀请已授权入座。大厅席位租约为 45 秒，开局后不可换人。参赛进程意外退出时，连接器核对既有凭据后按 15、30、60、120 秒递增间隔重试，上限两分钟。进程稳定后重置退避。已结束的受信席位自动释放，手动席位保持原样。
 
 ### QQ 对局记录

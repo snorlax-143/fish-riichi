@@ -280,7 +280,17 @@ export function openDiary(filename,{clock=Date.now}={}) {
     if(!row?.bucket)return '';
     const size=JSON.parse(row.data).size;
     const rows=recent.all(row.bucket,clock()-30*day).filter(r=>!size||JSON.parse(r.data).size===size);
-    return rows.length?stats(rows.slice(0,3)):'';
+    if(!rows.length)return '';
+    const sample=rows.slice(0,3);
+    const moves=sample.flatMap(r=>JSON.parse(r.data).moves).filter(m=>m.shanten!=null);
+    const slips=moves.filter(m=>!m.threats && m.shanten>m.best);
+    const lostReady=moves.filter(m=>m.best===0 && m.shanten>0 && m.threats && !m.safeAgainst);
+    const dealt=moves.filter(m=>m.dealIn && m.threats);
+    return stats(sample)+[
+      slips.length?'本次练习先比较最低向听与进张，避免无威胁时无收益退向。':'',
+      lostReady.length?'此前有 '+lostReady.length+' 次面对立直能留听却切非现物退听，改打前先确认能否换到更安全的牌。':'',
+      dealt.length?'此前有 '+dealt.length+' 次在立直压力下放铳，吃碰之前先看必切牌的风险。':'',
+    ].join('');
   }
   return {assign,bind,cancel,review,observe,history,prune,close:()=>db.close()};
 }

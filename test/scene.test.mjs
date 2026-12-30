@@ -101,7 +101,7 @@ test('the public bundle is bounded, self-hosted, revalidated and mounted under t
   const plain=await fetch(base+'table.css',{headers:{'accept-encoding':'gzip;q=0, identity'}});
   assert.equal(plain.headers.get('content-encoding'),null);
   assert((await plain.text()).includes('.tableView'));
-  const entry=['index.html','table.css','app.mjs','seat.mjs','scene.mjs','tiles.mjs','brush.woff2','fish.svg','harbor.webp']
+  const entry=['index.html','table.css','yaku.css','app.mjs','seat.mjs','scene.mjs','tiles.mjs','brush.woff2','fish.svg','harbor.webp']
     .reduce((sum,f)=>sum+sizes[f],0);
   t.diagnostic(JSON.stringify({bytes,wire,entry}));
   assert(entry<300*1024,'home budget exceeded');

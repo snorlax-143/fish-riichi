@@ -132,6 +132,31 @@ test('a late poll, an unconfirmed move or a second group cannot overwrite the fi
   assert.equal(db.history(b.ticket),'');
   assert.equal(db.review('invalid').status,'none');
 });
+test('a confirmed loss can teach a specific follow-up without recording hand analysis',t=>{
+  const db=openDiary(':memory:');
+  t.after(()=>db.close());
+  const a=id(),b=id(),c=id();
+  db.assign(a,group);
+  const before=structuredClone(game);
+  before.board.turn.options.push({id:'2',kind:'discard',tile:'m1'});
+  before.board.coach='private hand feature';
+  const move=describeMove(before,{...decision,actionId:'2'});
+  assert(move.shanten>0 && move.best===0);
+  const after=structuredClone(before);
+  after.board.serial++;
+  after.board.events=[{kind:'discard',wind:1,tile:'s7'},{kind:'discard',wind:1,tile:'m1'}];
+  after.board.outcome={type:'ron',winner:0,from:1,delta:[8000,-8000]};
+  db.observe(a.ticket,before);
+  db.observe(a.ticket,after,before,{...decision,actionId:'2'});
+  db.observe(a.ticket,end);
+  db.assign(b,group);db.observe(b.ticket,game);
+  db.assign(c,other);db.observe(c.ticket,game);
+  const lesson=db.history(b.ticket);
+  assert.match(lesson,/能留听却切非现物退听/);
+  assert.match(lesson,/立直压力下放铳/);
+  assert.doesNotMatch(lesson,/private hand feature|m1|s7|z1/);
+  assert.equal(db.history(c.ticket),'');
+});
 test('expiry, capacity and table size limit the history returned to DSH',t=>{
   let now=0;
   const db=openDiary(':memory:',{clock:()=>now});

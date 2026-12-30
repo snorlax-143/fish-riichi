@@ -31,6 +31,45 @@ async function open(t, options = {}) {
   return {app,base,send,nextRequest};
 }
 
+test('yaku reads only the current seat and a legal selection, without advancing the board',async t=>{
+  const {send}=await open(t,{clock:()=>1000});
+  const host=await send('/api/rooms',{body:{size:2,qq:'10001'},status:201});
+  const room='/api/rooms/'+host.state.code;
+  const cmd=(token,op,extra={})=>send(room+'/command',{token,body:{op,...extra}});
+  const preview=(token,body,status=200)=>send(room+'/yaku',{token,body,status});
+  const guest=await send(room+'/join',{body:{qq:'10002'},status:201});
+  assert.equal((await preview(undefined,{},401)).error,'invalid_session');
+  assert.equal((await preview(guest.token,{},403)).error,'not_seated');
+  assert.equal((await preview(host.token,{},409)).error,'not_playing');
+  await cmd(host.token,'accept',{id:guest.state.me.id});
+  await cmd(guest.token,'ready',{ready:true});
+  await cmd(host.token,'start');
+  const seats=await Promise.all([host.token,guest.token].map(async token=>
+    ({token,state:(await send(room,{token})).state})));
+  const {token,state}=seats.find(x=>x.state.board.turn);
+  const other=seats.find(x=>x.token!==token);
+  const {serial,turn}=state.board;
+  const {id:actionId,tile}=turn.options.find(o=>o.kind==='discard');
+  assert.equal((await preview(token,{serial,wind:other.state.board.wind},400)).error,'invalid_request');
+  assert.equal((await preview(other.token,{serial,actionId},409)).error,'invalid_action');
+  assert.equal((await preview(token,{serial:serial+1},409)).error,'wrong_turn');
+  assert.equal((await preview(token,{serial,actionId:'unknown'},409)).error,'invalid_action');
+  const p=await preview(token,{serial,actionId});
+  assert.equal(p.discard,tile);
+  assert(p.shanten>=0 && p.closed);
+  const their=await preview(other.token,{serial});
+  assert(their.shanten>=0);
+  for(const row of [their,p]){
+    assert.equal(row.serial,serial);
+    assert.doesNotMatch(JSON.stringify(row),/"(turn|tiles|players|events|wall|ura|token|coach|key|_pai)":/);
+  }
+  assert.deepEqual((await send(room,{token})).state,state);
+  await cmd(token,'act',{turnId:turn.id,actionId,requestId:randomUUID()});
+  assert.equal((await preview(token,{serial,actionId},409)).error,'wrong_turn');
+  await cmd(host.token,'end');
+  assert.equal((await preview(token,{serial},409)).error,'not_playing');
+});
+
 test('light QQ login is display-only, validation precedes lookup, the number is absent from room data',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'qq-portrait-'));
   const filename=join(dir,'test.sqlite');

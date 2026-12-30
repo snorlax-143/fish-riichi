@@ -11,6 +11,8 @@ const staticTypes = {
   '/': 'text/html; charset=utf-8',
   '/table.css': 'text/css; charset=utf-8',
   '/app.mjs': 'text/javascript; charset=utf-8',
+  '/yaku.mjs': 'text/javascript; charset=utf-8',
+  '/yaku.css': 'text/css; charset=utf-8',
   '/seat.mjs': 'text/javascript; charset=utf-8',
   '/tiles.mjs': 'text/javascript; charset=utf-8',
   '/fish.svg': 'image/svg+xml',
@@ -233,7 +235,7 @@ export function createTableServer({
       record();
       return respond(res, 201, room);
     }
-    const match = /^\/api\/rooms\/([1-9][0-9]{5})(\/join|\/command)?$/.exec(path);
+    const match = /^\/api\/rooms\/([1-9][0-9]{5})(\/join|\/command|\/yaku)?$/.exec(path);
     if (!match) throw new Problem('not_found', 404);
     const [, code, suffix] = match;
     if (!get && suffix === '/join') {
@@ -241,6 +243,9 @@ export function createTableServer({
       return respond(res, 201, enter(table,photos,await json(req),code));
     }
     if (!token) throw new Problem('invalid_session', 401);
+    if (!get && suffix === '/yaku') {
+      return respond(res,200,table.yaku(code,token,await json(req)));
+    }
     if (get && !suffix) {
       const state = table.state(code, token);
       const untilTurn = url.searchParams.get('until') === 'turn';

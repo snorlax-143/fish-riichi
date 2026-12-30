@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,66 @@ test('DSH overlay requires a table origin and a separate private seat file', () 
     assert.notEqual(result.status,0);
     assert.equal(result.stdout,'');
   }
+});
+
+test('only the local DSH bridge augments turns of the ticketed fish seat',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'fish-coach-'));
+  const file=join(dir,'seat.local.json');
+  const fishKey=randomBytes(32).toString('base64url');
+  const app=createTableServer({fishKey,fetchAvatar:async()=>null,clock:()=>10000,basePath:'/table/'});
+  const client=new Client({name:'fish-test',version:'1.0.0'});
+  t.after(async()=>{
+    await client.close();
+    await app.close();
+    if(existsSync(file))unlinkSync(file);
+    rmdirSync(dir);
+  });
+  app.server.listen(0,'127.0.0.1');
+  await once(app.server,'listening');
+  const origin='http://127.0.0.1:'+app.server.address().port+'/table/';
+  async function api(path,token,body){
+    const response=await fetch(origin+'api/'+path,{
+      headers:{'content-type':'application/json',...(token&&{authorization:'Bearer '+token})},
+      method:body?'POST':'GET',body:body&&JSON.stringify(body),
+    });
+    assert(response.ok);
+    return response.json();
+  }
+  const host=await api('rooms',null,{size:2,qq:'10001'});
+  const path='rooms/'+host.state.code;
+  const act=body=>api(path+'/command',host.token,body);
+  await api('fish',fishKey,{op:'poll'});
+  await act({op:'inviteFish'});
+  const {assignment:a}=await api('fish',fishKey,{op:'poll'});
+  writeFileSync(file,JSON.stringify({origin,room:a.code,token:a.token,ticket:a.ticket}),{mode:0o600});
+  const {command,args,env}=overlay(origin,file);
+  await client.connect(new StdioClientTransport({command,args,env,stderr:'pipe'}));
+  const call=async(name,args={})=>{
+    const data=await client.callTool({name:'riichi_'+name,arguments:args});
+    assert(!data.isError);
+    return JSON.parse(data.content[0].text);
+  };
+  await call('ready',{ready:true});
+  const {state}=await act({op:'start'});
+  if(state.board.turn){
+    const turn=state.board.turn;
+    const move=turn.options.find(o=>o.kind==='discard' && o.drawn);
+    await act({op:'act',turnId:turn.id,actionId:move.id,requestId:randomUUID()});
+  }
+  const fish=await call('state'),turn=fish.board.turn;
+  assert.equal(fish.me.fish,true);
+  assert(turn && fish.board.coach?.length>0);
+  assert.equal((await call('wait_turn')).board.coach,fish.board.coach);
+  for(const token of [host.token,a.token]){
+    const view=await api(path,token);
+    assert(!view.state.board.coach);
+  }
+  const selected=turn.options.find(o=>o.kind==='pass')??turn.options[0];
+  const result=await call('act',{turnId:turn.id,actionId:selected.id,goal:'shape',requestId:randomUUID()});
+  assert.equal(result.status,'accepted');
+  if(result.state.board.turn && !result.state.board.outcome)assert(result.state.board.coach);
+  await act({op:'end'});
+  assert.equal((await call('state')).phase,'finished');
 });
 
 test('one external stdio participant, three web seats, reconnect and finish an east match', {timeout: 120000}, async t => {

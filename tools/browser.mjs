@@ -113,6 +113,17 @@ try {
   assert(await priorRiver.evaluate(r=>r.isConnected),'local selection rebuilt the table');
   await priorRiver.dispose();
   await dealer.locator('.pick.drawn.selected').waitFor();
+  await dealer.click('#yaku');
+  await dealer.locator('#yakuHand .bookPlan').waitFor();
+  assert.match(await dealer.locator('#yakuHand').innerText(),/四人桌[\s\S]*打出[\s\S]*听/);
+  assert.match(await dealer.locator('#yakuClock').innerText(),/剩 \d+ 秒/);
+  assert.match(await dealer.locator('#yakuHand').innerText(),/本手役牌.*连风 2 番/);
+  await dealer.click('#yakuHelp summary');
+  assert.match(await dealer.locator('#yakuHelp').innerText(),/振听/);
+  assert.match(await dealer.locator('#yakuList').innerText(),/流局满贯/);
+  await dealer.keyboard.press('Escape');
+  assert.equal(await dealer.locator('.pick.drawn.selected').count(),1);
+  assert.equal(await dealer.locator('.riverRow .tile').count(),0);
   const alternative=dealer.locator('.pick:enabled:not(.drawn)').first();
   const confirm=dealer.locator('#controls .confirm');
   await alternative.click();
@@ -170,6 +181,7 @@ try {
   }
   const [a,b]=pair;
   await a.goto(url);
+  assert.equal(await a.isVisible('#yaku'),false);
   await a.fill('[name=qq]','11111');
   await a.fill('[name=name]','房主');
   await a.locator('label:has([name=size][value="2"])').click();
@@ -337,10 +349,25 @@ try {
   await returned.goto(url);
   await phase(returned,'playing');
   assert.equal(returned.url(),reopened.url());
+  assert(await reopened.isVisible('#yaku'));
   for(const size of [{width:320,height:568},...screens]){
     await returned.setViewportSize(size);
     assert(await returned.locator('header .brand span').evaluate(el=>
       el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)+1 && document.documentElement.scrollWidth<=innerWidth));
+    await returned.click('#yaku');
+    await returned.locator('#yakuGuide[open] .bookWind').waitFor();
+    assert.match(await returned.locator('#yakuHand').innerText(),/二人桌/);
+    assert.doesNotMatch(await returned.locator('#yakuList').innerText(),/流局满贯/);
+    await shot(returned,'book-'+size.width);
+    await returned.click('#yakuFilters [data-filter="1"]');
+    await returned.fill('#yakuQuery','平和');
+    assert.equal(await returned.locator('#yakuList strong').count(),1);
+    await returned.click('#yakuList summary');
+    await returned.locator('.bookExample .tile').first().waitFor();
+    assert.equal(await returned.locator('.bookExample .tile').count(),13);
+    await shot(returned,'pinfu-'+size.width);
+    assert(await returned.locator('#yakuPages').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    await returned.click('#yakuGuide form button');
     await returned.click('#endMatch');
     await returned.locator('#endDialog[open]').waitFor();
     assert.equal(await returned.locator('#endDialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
@@ -352,6 +379,7 @@ try {
   await returned.click('#confirmEnd');
   for(const p of pair){
     await phase(p,'finished');
+    assert.equal(await p.isVisible('#yaku'),false);
     assert.match(await p.locator('.end').innerText(),/已提前结束/);
     assert.match(await p.locator('.recap').innerText(),/未完局/);
     assert.equal(await p.locator('.standing .qqFace img').count(),2);

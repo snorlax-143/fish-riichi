@@ -8,6 +8,7 @@
   <link rel="icon" href="./fish.svg">
   <link rel="preload" href="./brush.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./table.css">
+  <link rel="stylesheet" href="./yaku.css">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -29,6 +30,7 @@
   <header><div class="brand"><img src="./fish.svg" alt=""><span>大肥鱼雀室</span></div>
     <div class="right"><span id="status" role="status">友人场</span>
       <button id="endMatch" type="button" title="结束对局" aria-label="结束对局" hidden>结束<span>对局</span></button>
+      <button id="yaku" type="button" aria-label="役种速查" aria-haspopup="dialog" aria-controls="yakuGuide" hidden>役种<span>速查</span></button>
       <button id="rules" title="规则说明" aria-label="规则说明"><svg class="icon" aria-hidden="true"><use href="#book"/></svg><span>规则</span></button>
       <button id="settings" title="画面设置" aria-label="画面设置"><svg class="icon" aria-hidden="true"><use href="#options"/></svg><span>设置</span></button>
       <button id="fullscreen" title="全屏" aria-label="全屏" hidden><svg class="icon" aria-hidden="true"><use href="#expand"/></svg></button>
@@ -57,6 +59,28 @@
   <main id="screen"><noscript>请启用 JavaScript 后重新打开牌桌。</noscript></main>
   <p id="toast" role="alert" hidden></p>
   <dialog id="inspection" aria-labelledby="riverTitle"></dialog>
+  <dialog id="yakuGuide" aria-labelledby="yakuTitle">
+    <div class="bookBar">
+      <h2 id="yakuTitle">役种速查</h2>
+      <span id="yakuClock">对局继续计时</span>
+      <form method="dialog"><button class="square" aria-label="关闭役种速查" autofocus><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></form>
+    </div>
+    <div id="yakuPages" tabindex="0">
+      <section id="yakuHand" aria-label="本手提示" aria-live="polite"></section>
+      <div class="bookSearch">
+        <input id="yakuQuery" type="search" placeholder="搜役种、番数或条件" aria-label="搜索役种、番数或条件" autocomplete="off" maxlength="36">
+        <div id="yakuFilters" role="group" aria-label="筛选役种"></div>
+      </div>
+      <p id="yakuBasics">和牌至少要有一个役。宝牌只加番。门清指没吃、碰或明杠，暗杠仍算门清。</p>
+      <details id="yakuHelp">
+        <summary>为什么听牌了还不能和？</summary>
+        <p><b>先看牌形</b>　通常要凑齐四组面子和一对雀头。面子是同门连续三张的顺子、三张相同的刻子或杠子。七对子和国士无双另算。</p>
+        <p><b>再看役</b>　听牌只说明还差一张。比如吃牌后靠断幺，手里有二三条，来四条可能有役，来一条就破了断幺。门清无役时可考虑立直，门清自摸本身也有役。</p>
+        <p><b>最后看振听</b>　自己打过任意一种待牌，所有待牌都不能荣和，包括打过的那一侧无役的情况。过和也会暂时振听，立直后过和持续到本局结束。振听仍能自摸。</p>
+      </details>
+      <div id="yakuList"></div>
+    </div>
+  </dialog>
   <dialog id="endDialog" aria-labelledby="endTitle" aria-describedby="endNote">
     <h2 id="endTitle">结束本桌对局？</h2>
     <p id="endNote">确认后全桌停牌，无法继续。已公布的和牌或流局照常结算，未完局不计分。本场可以复盘，不计入战绩。</p>
@@ -89,6 +113,7 @@
     <p>庄家和牌或荒牌听牌时连庄。末局庄家和牌且领先、末局换庄或一方分数为负时结束。平分时起庄者在前，剩余立直棒归首位。九种九牌和两家合计四杠可中途流局，不设延长场。</p>
     <h3>操作</h3>
     <p>点牌选中，再点一次或按「打出」确认。先点「立直」再选牌，即可声明立直。立直棒 1,000 点。</p>
+    <p>局内点右上角「役种」可查番数和牌例。先单击一张手牌再打开，可预览切牌后的听牌与役种。查看时倒计时继续。</p>
     <p>选牌后，牌河、副露和宝牌指示中的同种牌会亮起青色。赤五和普通五一起标出，金色标出最新弃牌。</p>
     <p>点任一家头像或弃牌可放大查看该家的牌河和副露。横线表示已被鸣走，横置表示立直宣言。查看时对局仍然计时。</p>
     <p>立直成立后，只有摸切可选时自动打出摸入牌。可以自摸、荣和或暗杠时仍等你决定。其他人可以照常对自动打出的牌吃、碰、杠、荣和。</p>

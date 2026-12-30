@@ -22,6 +22,9 @@ if (path && existsSync(path)) {
   }
 }
 
+// A ticket is written only by the trusted connector. Ordinary MCP clients
+// need neither the strategy package nor its local rules dependency.
+const coach=session?.ticket ? (await import('../participant/strategy.mjs')).withCoach : null;
 class ToolError extends Error {}
 const server = new McpServer({name: 'fish-riichi', version: '0.1.0'});
 let joining = false;
@@ -49,6 +52,7 @@ async function api(who, suffix, body, signal) {
     if (response.status === 401 || data.error === 'room_gone') clear(who);
     throw new ToolError(/^[a-z_]{1,50}$/.test(data.error) ? data.error : 'table_error');
   }
+  if(coach && who.ticket && data.state)data.state=coach(data.state);
   return data;
 }
 function result(data, isError = false) {

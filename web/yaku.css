@@ -1,0 +1,78 @@
+/* In-game reference. Keep the clock and exit visible while reading. */
+#yaku{gap:0;white-space:nowrap;color:var(--mint);border-color:#78dbc6ad;background:#0b3a42;border-radius:9px}
+#yaku:hover{background:#12505a}
+#yakuGuide{width:min(94vw,650px);padding:0;overflow:hidden;border-radius:16px;background:#0c1d32;--g:clamp(12px,3vw,24px);--w:20px}
+#yakuGuide[open]{display:flex;flex-direction:column}
+.bookBar,.bookLine,.bookWind,.bookWind>span,#yakuFilters,.bookWait,.bookExample,.bookExample>span{display:flex;align-items:center}
+.bookBar{justify-content:space-between;padding:11px var(--g);gap:10px;background:linear-gradient(110deg,#1e3d50,#12273e);border-bottom:1px solid var(--line)}
+.bookBar h2{font:400 24px/1.1 var(--brush);letter-spacing:.05em;color:var(--gold)}
+.bookBar button{width:36px;height:36px}
+#yakuClock{font-size:13px;color:var(--mint);margin-left:auto}
+#yakuClock.urgent,.bookWarn{color:#ffb29d}
+#yakuPages{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--g) var(--g);scrollbar-width:thin;scrollbar-color:#486079 transparent;outline-offset:-2px}
+#yakuHand{padding:14px 0;color:var(--mint);font-size:14px}
+.bookWind{flex-wrap:wrap;gap:10px;font-size:13px}
+.bookWind strong{font-size:16px;color:var(--paper)}
+.bookWind>span{margin-left:auto;gap:4px}
+#yakuGuide p{line-height:1.55;font-size:14px}
+#yakuHand p{margin-top:6px}
+#yakuHand .bookNote,#yakuGuide #yakuBasics{font-size:13px;color:var(--muted)}
+#yakuHand .bookWin,.bookPlan b{color:var(--gold)}
+#yakuHand .bookWarn{color:#ffb29d}
+.bookWait{gap:12px;margin-top:9px;padding:6px 10px 8px;background:#17374a;border-radius:8px}
+.bookWait>span{flex:none;font-weight:600}
+.bookWait small{display:block;text-align:center;color:var(--muted);padding-top:5px;font-weight:400}
+#yakuGuide .bookWait p{margin-top:2px;font-size:13px}
+.bookSearch{position:sticky;z-index:2;top:0;background:#0c1d32;padding:9px 0 10px;border-block:1px solid var(--line)}
+#yakuQuery{width:100%;max-width:none;font-size:16px;padding:6px 12px;height:38px;border:1px solid #607990;border-radius:9px;background:#091628;color:var(--paper)}
+#yakuQuery::placeholder{color:#abc0d2}
+#yakuFilters{gap:5px;margin-top:8px}
+#yakuFilters button{padding:6px 0;flex:1;white-space:nowrap;font-size:13px;letter-spacing:0}
+#yakuFilters button:nth-child(2){flex:1.38}
+#yakuFilters button[aria-pressed=true]{background:#99e2d2;border-color:var(--mint);color:#0a2733}
+#yakuBasics{margin:12px 0 4px}
+#yakuHelp{padding:4px 0 9px;font-size:14px;border-bottom:1px solid var(--line)}
+#yakuHelp summary{cursor:pointer;color:var(--gold);padding-block:3px}
+#yakuHelp p{padding:5px 0}
+#yakuHelp b{color:var(--mint)}
+#yakuList article,#yakuList details{padding:13px 0;border-bottom:1px solid #d4e3f025}
+#yakuList summary{cursor:pointer;display:block;list-style:none}
+#yakuList summary::-webkit-details-marker{display:none}
+#yakuList summary:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.bookLine{gap:6px;justify-content:space-between;line-height:1.3}
+.bookLine strong{font-size:16px}
+.yakuHan{font-size:13px;color:var(--mint);white-space:nowrap}
+.yakuman .yakuHan{color:var(--gold)}
+.bookRule,.bookHint{font-size:14px;line-height:1.65;color:#d5e2f1}
+.bookRule:before{content:'';display:block;height:4px}
+.bookHint{font-size:13px;display:inline-block;margin-left:6px;color:var(--gold)}
+.bookHint:after{content:' ＋'}
+details[open] .bookHint:after{content:' −'}
+.bookExample{gap:clamp(4px,1vw,9px);margin:10px 0 6px;--w:clamp(12px,5vw,31px)}
+.bookExample>span{gap:1px}
+.bookEmpty{padding:18px 0}
+@media(max-width:760px){
+  [data-phase=playing] #yaku{width:47px;padding:0}
+  [data-phase=playing] #yaku span{display:none}
+}
+@media(max-width:560px){
+  [data-phase=playing] header #status{display:none}
+  #yakuGuide{max-height:95dvh}
+  .bookBar{padding-block:8px}
+  .bookBar h2{font-size:21px}
+  #yakuFilters button{font-size:12px;min-height:33px}
+  .bookWind{gap:6px}
+  .bookWind strong{font-size:14px}
+}
+@media(max-width:420px){
+  [data-phase=playing] .brand span{display:none}
+  [data-phase=playing] header .right{gap:5px}
+}
+@media(orientation:landscape) and (max-height:550px){
+  [data-phase=playing] #yaku{font-size:12px;width:36px;height:36px;padding:0}
+  .bookSearch{position:static}
+  #yakuGuide{max-height:96dvh}
+  .bookBar{padding-block:5px}
+  .bookBar h2{font-size:21px}
+  #yakuHand{padding:8px 0}
+}

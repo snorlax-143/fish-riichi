@@ -45,7 +45,7 @@ const translate = text => text.replaceAll('ダブル立直', '双立直').replac
   .replaceAll('場','场').replaceAll('発','发').replaceAll('發','发').replaceAll('風','风').replaceAll('東','东')
   .replaceAll('槓','杠').replaceAll('槍','抢').replaceAll('無','无').replaceAll('対','对').replaceAll('純','纯')
   .replaceAll('頭','头').replaceAll('順','顺').replaceAll('単騎','单骑').replaceAll('嶺','岭').replaceAll('開','开')
-  .replaceAll('撈魚','捞鱼').replaceAll('緑','绿').replaceAll('帯','带').replaceAll('蓮','莲').replaceAll('燈','灯');
+  .replaceAll('撈魚','捞鱼').replaceAll('緑','绿').replaceAll('帯','带').replaceAll('蓮','莲').replaceAll('燈','灯').replaceAll('盃','杯');
 const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   .replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const num = n => n.toLocaleString('zh-CN');
@@ -104,6 +104,7 @@ function reviewControl(s){
 function home(join = !!invitation) {
   leaveTable();
   el('endMatch').hidden=true;
+  closeBook();
   if(el('endDialog').open)el('endDialog').close();
   document.body.dataset.phase='home';
   document.title='大肥鱼雀室 · 日式麻将';
@@ -377,6 +378,8 @@ function play(s) {
 
 function displayTable(snapshot, previous) {
   if (inspection.open) inspection.close();
+  el('yaku').hidden=false;
+  bookState=snapshot;
   const origin=throwOrigin(snapshot,previous);
   screen.innerHTML=play(snapshot);
   if (selection!=null) markPublic(screen.querySelector('.felt'),snapshot.board.tiles[selection]);
@@ -417,6 +420,50 @@ function refreshChoice(picked) {
   selectTile(!picked);
 }
 
+const book=el('yakuGuide');
+let bookState,guide,reading,closeAt;
+function closeBook(){
+  el('yaku').hidden=true;
+  bookState=null;
+  reading?.abort();
+  if(book.open)book.close();
+}
+async function readBook(fresh=false){
+  reading?.abort();
+  const {signal}=reading=new AbortController();
+  const s=bookState, b=s.board;
+  const id=screen.querySelector('.pick.selected')?.dataset.id||undefined;
+  const current=()=>!signal.aborted && book.open && bookState===s;
+  const panel=el('yakuHand');
+  panel.textContent=fresh?'正在打开役种速查…':'正在更新本手提示…';
+  try {
+    const {createGuide}=await import('./yaku.mjs');
+    if(!current())return;
+    guide??=createGuide(translate,escape);
+    if(fresh)guide.open(s.size);
+    const preview=!session || b.outcome ? null :
+      await api('/api/rooms/'+session.room+'/yaku',{serial:b.serial,actionId:id},session.token,signal);
+    if(current())guide.show(s,preview);
+  } catch {
+    if(current())panel.textContent=guide?'本手提示暂不可用，仍可查阅下方役种。':'役种速查暂未加载，请检查连接后重试。';
+  }
+}
+book.onclose=()=>{
+  if(book.open)return;
+  reading?.abort();
+  el('yakuHand').replaceChildren();
+};
+el('yaku').onclick=()=>{
+  if(!bookState || book.open)return;
+  el('yakuClock').textContent='对局继续计时';
+  el('yakuClock').classList.remove('urgent');
+  const turn=state?.board?.turn;
+  closeAt=turn && turn.deadline-Date.now()-offset<=4000 ? 1 : 4;
+  book.showModal();
+  tick();
+  void readBook(true);
+};
+
 function render(previous) {
   if (previous?.phase!==state.phase) el('toast').hidden=true;
   el('endMatch').hidden=!(state.phase==='playing' && state.host);
@@ -425,10 +472,16 @@ function render(previous) {
   document.title='房间 '+state.code+' · 大肥鱼雀室';
   el('status').textContent='已连接';
   if (state.phase==='playing') {
-    if (!previous?.board || previous.board.serial!==state.board.serial || previous.board.turn?.id!==state.board.turn?.id)
+    if (!previous?.board || previous.board.serial!==state.board.serial || previous.board.turn?.id!==state.board.turn?.id) {
       displayTable(state,previous);
+      if(book.open){
+        if(state.board.turn)book.close();
+        else void readBook();
+      }
+    }
   }
   else {
+    closeBook();
     if (inspection.open) inspection.close();
     leaveTable();
     screen.innerHTML=state.phase==='finished'?finished(state):lobby(state);
@@ -437,8 +490,17 @@ function render(previous) {
 }
 function tick() {
   const turn=state?.board?.turn;
-  if (!turn) return;
+  const clock=el('yakuClock');
+  if (!turn) {
+    if(book.open)clock.textContent=cinema?'牌桌预览':'对局继续计时';
+    return;
+  }
   const sec=Math.max(0,Math.ceil((turn.deadline-Date.now()-offset)/1000));
+  if(book.open){
+    clock.textContent='剩 '+sec+' 秒';
+    clock.classList.toggle('urgent',sec<=4);
+    if(sec<=closeAt)book.close();
+  }
   if (sec<=4 && inspection.open) inspection.close();
   document.querySelectorAll('.clock').forEach(e=>{
     if (e.textContent===sec+' 秒') return;
@@ -503,6 +565,7 @@ function connection(lost, message='正在重连，倒计时仍会继续') {
   document.body.classList.toggle('disconnected',lost);
   screen.inert=lost;
   if(lost) {
+    if(book.open)book.close();
     if(el('endDialog').open) el('endDialog').close();
     if(inspection.open) inspection.close();
     el('networkText').textContent=message;
@@ -511,6 +574,7 @@ function connection(lost, message='正在重连，倒计时仍会继续') {
   } else el('status').textContent=session?'已连接':'友人场';
 }
 function reset() {
+  closeBook();
   if (inspection.open) inspection.close();
   poll?.abort();
   if(session)void seats.forget(session);
