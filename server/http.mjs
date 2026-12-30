@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { Problem, Platform } from './platform.mjs';
+import { enter, fetchQQ, portraits } from './avatars.mjs';
 
 const root = new URL('../web/', import.meta.url);
 const staticTypes = {
@@ -145,6 +146,7 @@ function lobbyLimit(trustProxy, clock) {
 
 export function createTableServer({
   filename, limit = 16, origin, clock = Date.now, pollMs = 18000, basePath = '/', trustProxy = false, fishKey,
+  fetchAvatar = fetchQQ, fishImage,
 } = {}) {
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(basePath)) throw Error('Invalid BASE_PATH');
   const prefix = basePath.slice(0,-1);
@@ -162,6 +164,7 @@ export function createTableServer({
     });
   }
   const table = new Platform({filename, limit, clock, changed, fishKey});
+  const photos = portraits(table.db, clock, fetchAvatar, fishImage);
   const assets = staticBundle();
 
   function wait(res, code, token, id, untilTurn) {
@@ -215,6 +218,8 @@ export function createTableServer({
       return serveAsset(req,res,assets.get(path),path==='/');
     }
     if (get && path === '/healthz') return respond(res, 200, {ok: true});
+    const avatar = get && /^\/api\/avatars\/(fish|[0-9a-f-]{36})$/.exec(path);
+    if (avatar) return photos.serve(avatar[1],res);
     if (!get && req.method !== 'POST') throw new Problem('method', 405);
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (path === '/api/fish' && !get) {
@@ -224,7 +229,7 @@ export function createTableServer({
     if (!get && path === '/api/rooms') {
       const body = await json(req);
       const record = allow(req, true);
-      const room = table.create(body);
+      const room = enter(table,photos,body);
       record();
       return respond(res, 201, room);
     }
@@ -233,7 +238,7 @@ export function createTableServer({
     const [, code, suffix] = match;
     if (!get && suffix === '/join') {
       allow(req, false);
-      return respond(res, 201, table.join(code, await json(req)));
+      return respond(res, 201, enter(table,photos,await json(req),code));
     }
     if (!token) throw new Problem('invalid_session', 401);
     if (get && !suffix) {
@@ -266,6 +271,7 @@ export function createTableServer({
     clearInterval(ticker);
     for (const bucket of waiters.values()) for (const w of [...bucket]) w.finish();
     if (server.listening) await new Promise(resolve => server.close(resolve));
+    photos.close();
     table.close();
   }
   return {server, close};

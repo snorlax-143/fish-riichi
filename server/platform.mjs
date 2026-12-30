@@ -56,6 +56,56 @@ function identify(room, token) {
   return person;
 }
 
+// Store public settlement facts in fixed seat order. Winds rotate, and the
+// referee clears its rivers on every deal. Never keep hands, walls or replies.
+function recordHand(room, interrupted = false) {
+  const {model:m, recent, serial, outcome:r} = room.game;
+  if (!r && !interrupted) return;
+  const results = room.results ??= [];
+  if (results.at(-1)?.serial === serial) return;
+  const counts = m.defen.map(() => ({discards:0, timeouts:0, riichiAuto:0}));
+  for (const e of recent) {
+    if (e.kind !== 'discard') continue;
+    const seat = counts[m.player_id[e.wind]];
+    seat.discards++;
+    if (e.autoTimeout) seat.timeouts++;
+    if (e.autoRiichi) seat.riichiAuto++;
+  }
+  const hand = {serial, round:m.zhuangfeng, hand:m.jushu, honba:m.changbang,
+    type:r?.type ?? 'interrupted', counts};
+  if (r) {
+    hand.delta = m.defen.map((_, seat) => r.delta[m.player_id.indexOf(seat)]);
+    if (r.type === 'draw') hand.reason = r.reason;
+    else {
+      hand.winner = m.player_id[r.winner];
+      if (r.type === 'ron') hand.from = m.player_id[r.from];
+      hand.yaku = r.yaku.map(y => y.name);
+      hand.han = r.han;
+      hand.fu = r.fu;
+    }
+  }
+  results.push(hand);
+  if (results.length > 80) { results.shift(); room.resultsTruncated = true; }
+}
+
+function endMatch(room) {
+  const game = room.game;
+  // A displayed win/draw is binding. Resolve all winners of a double ron,
+  // but never play a pending move or charge the next deal a timeout.
+  const settling = !!game.outcome;
+  for (let i = 0; game.outcome && !game.final; ++i) {
+    check(i < room.size, 'invalid_settlement', 500);
+    recordHand(room);
+    game.expire(game.deadline);
+  }
+  if (game.final) return;
+  if (!settling) recordHand(room, true);
+  const {defen, qijia, lizhibang} = game.model;
+  const order = defen.map((_,i) => (qijia+i) % room.size).sort((a,b) => defen[b]-defen[a]);
+  game.final = {endedEarly:true, sticks:lizhibang, scores:defen.slice(),
+    rank:defen.map((_,i) => order.indexOf(i)+1)};
+}
+
 // Operations are synchronous, single-writer, and persist before responses.
 // Each mutation starts with a new snapshot, so a failed write can't advance
 // a room in memory. Long polls never hold database transactions.
@@ -82,9 +132,14 @@ export class Platform {
 
   persist(room, visible = true) {
     if (room.phase==='lobby') assignPortraits(room.seats);
+    if (room.game?.outcome) recordHand(room);
     if (room.game?.final) {
       // Drop the wall, concealed hands and internal reply buffers immediately.
       room.final = room.game.final;
+      room.final.hands = room.results ?? [];
+      if (room.resultsTruncated) room.final.truncated = true;
+      delete room.results;
+      delete room.resultsTruncated;
       room.phase = 'finished';
       room.expires = this.clock() + idle.finished;
       delete room.game;
@@ -196,6 +251,15 @@ export class Platform {
     const person = identify(room, token);
     const seat = room.seats.indexOf(person);
     const now = this.clock();
+    if (body.op === 'end') {
+      check(person.id === room.owner, 'host_only', 403);
+      check(room.phase !== 'lobby', 'not_playing', 409);
+      if (room.phase === 'playing') {
+        endMatch(room);
+        this.persist(room);
+      }
+      return {status:'ok', state:this.view(room, person)};
+    }
     if (body.op === 'act') {
       check(seat !== -1, 'not_seated', 403);
       const {requestId, turnId, actionId} = body;

@@ -29,7 +29,7 @@ function fallback() {
 // Warm the detailed portraits after entering play. The small seat sprite is
 // always available, even if a slow connection misses the first declaration.
 function preparePortraits() {
-  if (!view || !moving() || light()) {
+  if (!view || view.querySelector('.qqFace') || !moving() || light()) {
     portraits=null;
     document.body.classList.remove('portraitsReady');
   } else if (!portraits) {
@@ -137,6 +137,14 @@ export function faceClass(person,seat) {
   return 'face'+(Number.isInteger(id) && id>=0 && id<4 ? id : seat);
 }
 
+// A real portrait follows the player through seat shuffles and all cut-ins.
+// The offline animation preview has no participant identifiers.
+export function portraitPath(person) {
+  if (person?.fish) return './api/avatars/fish';
+  if (/^[a-f0-9-]{36}$/.test(person?.id)) return './api/avatars/'+person.id;
+  return '';
+}
+
 export function callName(meld) {
   const ranks=meld.match(/\d/g).map(x=>+x||5);
   return ranks.length===4?'杠':ranks.every(v=>v===ranks[0])?'碰':'吃';
@@ -207,6 +215,14 @@ function banner(cue,s,compact) {
   if((big && !compact) || showMeld) {
     const face=document.createElement('i');
     face.className=(big?'shot ':'portrait ')+faceClass(s.seats[player.seat],player.seat);
+    const src=portraitPath(s.seats[player.seat]);
+    if(src) {
+      const img=new Image();
+      img.alt='';
+      img.src=src;
+      face.classList.add('qqFace');
+      face.append(img);
+    }
     tag.append(face);
   }
   if(big && !compact) {

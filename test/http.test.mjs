@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import { createTableServer } from '../server/http.mjs';
 
 async function open(t, options = {}) {
-  const app = createTableServer({pollMs:2000, ...options});
+  const app = createTableServer({pollMs:2000, fetchAvatar:async()=>null, ...options});
   t.after(() => app.close());
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
@@ -27,6 +31,85 @@ async function open(t, options = {}) {
   return {app,base,send,nextRequest};
 }
 
+test('light QQ login is display-only, validation precedes lookup, the number is absent from room data',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'qq-portrait-'));
+  const filename=join(dir,'test.sqlite');
+  const image=readFileSync(new URL('../web/seats.webp',import.meta.url));
+  const lookedUp=[];
+  const {base,send,nextRequest}=await open(t,{filename,fishImage:image,
+    fetchAvatar:async qq=>{lookedUp.push(qq);return image;}});
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const url='/api/rooms';
+  for(const qq of [undefined,null,123456,'012345','1234','1234567890123','1234@x','12345&x=1','https://localhost/']){
+    assert.equal((await send(url,{body:{qq,kind:'external'},status:400})).error,'invalid_qq');
+  }
+  const qq='876543210';
+  assert.equal((await send(url,{body:{name:'user'+qq,qq},status:400})).error,'name_contains_qq');
+  assert.deepEqual(lookedUp,[]);
+  const host=await send(url,{body:{size:2,qq:' ８７６５４３２１０ '},status:201});
+  assert.equal(host.state.me.name,'牌友·3210');
+  assert(!JSON.stringify(host).includes(qq));
+  assert.deepEqual(lookedUp,[qq]);
+  for(const id of [host.state.me.id,'fish']){
+    const response=await fetch(base+'/api/avatars/'+id);
+    assert.equal(response.headers.get('content-type'),'image/webp');
+    assert.match(response.headers.get('cache-control'),/private/);
+    assert.equal(response.headers.get('cross-origin-resource-policy'),'same-origin');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),image);
+  }
+  await send('/api/avatars/'+qq,{status:404});
+  const room=url+'/'+host.state.code;
+  const cmd=(token,op,status=200,extra={})=>send(room+'/command',{token,body:{op,...extra},status});
+  await send(room+'/join',{body:{name:'guest'},status:400});
+  const guest=await send(room+'/join',{body:{name:'guest',qq},status:201});
+  assert.notEqual(guest.token,host.token);
+  assert.notEqual(guest.state.me.id,host.state.me.id);
+  assert.equal(guest.state.phase,'pending');
+  await cmd(host.token,'accept',200,{id:guest.state.me.id});
+  await cmd(guest.token,'ready',200,{ready:true});
+  const {state}=await cmd(host.token,'start');
+  assert.equal((await cmd(guest.token,'end',403)).error,'host_only');
+  const received=nextRequest();
+  const poll=send(room+'?since='+state.revision,{token:guest.token});
+  await received;
+  const stop=await cmd(host.token,'end');
+  assert.equal(stop.state.final.endedEarly,true);
+  assert.deepEqual((await poll).state.final,stop.state.final);
+  const db=new DatabaseSync(filename,{readOnly:true});
+  try {
+    assert(!db.prepare('SELECT body FROM rooms').get().body.includes(qq));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM portraits').get().n,2);
+  } finally {db.close()}
+});
+
+test('images never block admission, non-images fall back locally, and rejected or expired photos disappear',async t=>{
+  let resolve, now=1000;
+  const blocked=new Promise(done=>resolve=done);
+  const {base,send}=await open(t,{clock:()=>now,fetchAvatar:async qq=>{
+    if(qq==='10101')return blocked;
+    if(qq==='10102')throw Error('offline');
+    return Buffer.from('<svg onload="unsafe">');
+  }});
+  const host=await send('/api/rooms',{body:{qq:'10101'},status:201});
+  resolve(Buffer.alloc(65537));
+  const room='/api/rooms/'+host.state.code;
+  const photo=p=>'/api/avatars/'+p.state.me.id;
+  const a=await send(room+'/join',{body:{qq:'10102'},status:201});
+  const b=await send(room+'/join',{body:{qq:'10103'},status:201});
+  for(const p of [host,a,b]){
+    const res=await fetch(base+photo(p));
+    assert.equal(res.headers.get('content-type'),'image/svg+xml');
+    assert(!/unsafe/.test(await res.text()));
+  }
+  await send(room+'/command',{token:host.token,body:{op:'reject',id:a.state.me.id}});
+  await send(photo(a),{status:404});
+  await send(room+'/command',{token:b.token,body:{op:'leave'}});
+  await send(photo(b),{status:404});
+  now+=15*60_000;
+  await send(photo(host),{status:404});
+  await send(room,{token:host.token,status:404});
+});
+
 test('static whitelist, local origin, private data and request size checks', async t => {
   const {base, send} = await open(t);
   assert.match(await send('/?room=123456'),/大肥鱼雀室/);
@@ -40,8 +123,8 @@ test('static whitelist, local origin, private data and request size checks', asy
     assert.equal((await send(rooms,{body,status})).error,expected);
   }
   assert.equal((await send(rooms,{body:'{}',headers:{'content-type':'text/plain'},status:415})).error,'json_required');
-  assert.equal((await send(rooms,{body:{name:'X'},headers:{origin:'https://other.example'},status:403})).error,'invalid_origin');
-  const data=await send(rooms,{body:{name:'X'},headers:{origin:base},status:201});
+  assert.equal((await send(rooms,{body:{qq:'10101',name:'X'},headers:{origin:'https://other.example'},status:403})).error,'invalid_origin');
+  const data=await send(rooms,{body:{qq:'10101',name:'X'},headers:{origin:base},status:201});
   const path=rooms+'/'+data.state.code;
   assert.equal((await send(path+'?token='+data.token,{status:401})).error,'invalid_session');
   assert.equal((await send(path,{token:'x'.repeat(43),status:401})).error,'invalid_session');
@@ -52,9 +135,9 @@ test('static whitelist, local origin, private data and request size checks', asy
 
 test('long polls wake on approval and recheck identity after revocation', async t => {
   const {send,nextRequest} = await open(t);
-  const owner = await send('/api/rooms',{body:{name:'A'},status:201});
+  const owner = await send('/api/rooms',{body:{qq:'10101',name:'A'},status:201});
   const path = '/api/rooms/'+owner.state.code;
-  const guest = await send(path+'/join',{body:{name:'B'},status:201});
+  const guest = await send(path+'/join',{body:{qq:'10101',name:'B'},status:201});
   const id = guest.state.me.id;
   const cmd = op=>send(path+'/command',{token:owner.token,body:{op,id}});
   const wait = (state,status=200)=>send(path+'?since='+state.revision,{token:guest.token,status});
@@ -75,7 +158,7 @@ test('long polls wake on approval and recheck identity after revocation', async 
 
 test('per-seat wait limit and graceful shutdown release every open poll', async t => {
   const {app,send,nextRequest}=await open(t);
-  const {state,token}=await send('/api/rooms',{body:{name:'A'},status:201});
+  const {state,token}=await send('/api/rooms',{body:{qq:'10101',name:'A'},status:201});
   const path='/api/rooms/'+state.code+'?since='+state.revision;
   const polls=[];
   for (let i=0;i<2;++i) {
@@ -90,22 +173,22 @@ test('per-seat wait limit and graceful shutdown release every open poll', async 
 
 test('room capacity applies before an extra owner can join and is freed on dissolution', async t => {
   const {send}=await open(t,{limit:1});
-  const {state,token}=await send('/api/rooms',{body:{name:'A'},status:201});
-  assert.equal((await send('/api/rooms',{body:{name:'B'},status:503})).error,'capacity');
+  const {state,token}=await send('/api/rooms',{body:{qq:'10101',name:'A'},status:201});
+  assert.equal((await send('/api/rooms',{body:{qq:'10101',name:'B'},status:503})).error,'capacity');
   const path='/api/rooms/'+state.code;
   assert.equal((await send(path+'/command',{token,body:{op:'leave'}})).status,'left');
   assert.equal((await send(path,{token,status:404})).error,'room_gone');
-  assert.equal((await send('/api/rooms',{body:{name:'B'},status:201})).state.phase,'lobby');
+  assert.equal((await send('/api/rooms',{body:{qq:'10101',name:'B'},status:201})).state.phase,'lobby');
 });
 
 test('turn wait skips unrelated draws and returns only this participant’s options', async t => {
   const {send,nextRequest}=await open(t,{pollMs:5000,clock:()=>1000});
-  const host=await send('/api/rooms',{body:{name:'owner'},status:201});
+  const host=await send('/api/rooms',{body:{qq:'10101',name:'owner'},status:201});
   const path='/api/rooms/'+host.state.code;
   const tokens=[host.token];
   const cmd=(token,body)=>send(path+'/command',{token,body});
   for (const name of ['A','B','C']) {
-    const {state,token}=await send(path+'/join',{body:{name},status:201});
+    const {state,token}=await send(path+'/join',{body:{name,qq:'10202'},status:201});
     tokens.push(token);
     await cmd(host.token,{op:'accept',id:state.me.id});
     await cmd(token,{op:'ready',ready:true});
@@ -150,23 +233,23 @@ test('isolated subpath serves assets and APIs, preserves invite, rejects aliases
   }
   assert.throws(()=>createTableServer({basePath:'//other/'}), /BASE_PATH/);
   assert.throws(()=>createTableServer({basePath:'/../'}), /BASE_PATH/);
-  const room=await send('/riichi/api/rooms',{body:{name:'Guest'},status:201,headers:{origin:base}});
+  const room=await send('/riichi/api/rooms',{body:{qq:'10101',name:'Guest'},status:201,headers:{origin:base}});
   assert.equal((await send('/riichi/api/rooms/'+room.state.code,{token:room.token})).state.me.name,'Guest');
-  const bad=await send('/riichi/api/rooms',{body:{name:'Guest'},headers:{origin:'https://other.example'},status:403});
+  const bad=await send('/riichi/api/rooms',{body:{qq:'10101',name:'Guest'},headers:{origin:'https://other.example'},status:403});
   assert.equal(bad.error,'invalid_origin');
 });
 
 test('proxy lobby limit is per address; reject missing or chained addresses and expire creation quota',async t=>{
   let now=1000;
   const {send}=await open(t,{trustProxy:true,clock:()=>now});
-  const create=(ip,status)=>send('/api/rooms',{body:{name:'owner'},status,headers:ip?{'x-real-ip':ip}:{}});
+  const create=(ip,status)=>send('/api/rooms',{body:{qq:'10101',name:'owner'},status,headers:ip?{'x-real-ip':ip}:{}});
   assert.equal((await create('',403)).error,'invalid_proxy');
   assert.equal((await create('192.0.2.1, 192.0.2.5',403)).error,'invalid_proxy');
   const owner=await create('192.0.2.1',201);
   for (let i=0;i<3;i++) await create('192.0.2.1',201);
   assert.equal((await create('192.0.2.1',429)).error,'creation_limit');
   await create('192.0.2.2',201);
-  await send('/api/rooms/'+owner.state.code+'/join',{body:{name:'peer'},headers:{'x-real-ip':'192.0.2.1'},status:201});
+  await send('/api/rooms/'+owner.state.code+'/join',{body:{qq:'10101',name:'peer'},headers:{'x-real-ip':'192.0.2.1'},status:201});
   now+=900001;
   await create('192.0.2.1',201);
 });

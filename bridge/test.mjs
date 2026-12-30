@@ -44,7 +44,7 @@ test('DSH overlay requires a table origin and a separate private seat file', () 
 test('one external stdio participant, three web seats, reconnect and finish an east match', {timeout: 120000}, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'fish-stdio-'));
   const file = join(dir, 'seat.local.json');
-  const app = createTableServer({clock: () => 10000, pollMs: 2500, basePath:'/riichi/'});
+  const app = createTableServer({fetchAvatar:async()=>null,clock: () => 10000, pollMs: 2500, basePath:'/riichi/'});
   let client;
   t.after(async () => {
     await client?.close();
@@ -82,7 +82,7 @@ test('one external stdio participant, three web seats, reconnect and finish an e
     assert(response.ok, 'HTTP ' + response.status);
     return response.json();
   }
-  const host = await http('', null, {name: 'Host'});
+  const host = await http('', null, {name: 'Host',qq:'10101'});
   const room = host.state.code;
   const web = [host.token];
   const command = (token, body) => http('/' + room + '/command', token, body);
@@ -103,7 +103,7 @@ test('one external stdio participant, three web seats, reconnect and finish an e
   assert.equal((await call('ready', {ready: true})).me.ready, true);
 
   for (const name of ['One','Two']) {
-    const guest = await http('/' + room + '/join', null, {name});
+    const guest = await http('/' + room + '/join', null, {name,qq:'10202'});
     await approve(guest.state.me.id);
     await command(guest.token, {op: 'ready', ready: true});
     web.push(guest.token);

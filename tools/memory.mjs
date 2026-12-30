@@ -20,7 +20,7 @@ async function host(dir) {
   function sample() {
     peak = Math.max(peak, process.memoryUsage.rss(), process.resourceUsage().maxRSS * 1024);
   }
-  const app = createTableServer({filename: join(dir, 'test.sqlite'), limit: rooms});
+  const app = createTableServer({filename: join(dir, 'test.sqlite'), limit: rooms, fetchAvatar:async()=>null});
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   sample();
@@ -50,12 +50,12 @@ async function drive(origin) {
     return response.json();
   }
   async function createRoom() {
-    const owner = await http('', null, {name:'host'});
+    const owner = await http('', null, {name:'host',qq:'10101'});
     const path = '/' + owner.state.code;
     const clients = [owner.token];
     const cmd = (token, body) => http(path + '/command', token, body);
     for (const name of ['a','b','c']) {
-      const guest = await http(path + '/join', null, {name});
+      const guest = await http(path + '/join', null, {name,qq:'10202'});
       await cmd(owner.token, {op:'accept', id:guest.state.me.id});
       await cmd(guest.token, {op:'ready', ready:true});
       clients.push(guest.token);

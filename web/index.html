@@ -28,6 +28,7 @@
   <div id="world" aria-hidden="true"></div>
   <header><div class="brand"><img src="./fish.svg" alt=""><span>大肥鱼雀室</span></div>
     <div class="right"><span id="status" role="status">友人场</span>
+      <button id="endMatch" type="button" title="结束对局" aria-label="结束对局" hidden>结束<span>对局</span></button>
       <button id="rules" title="规则说明" aria-label="规则说明"><svg class="icon" aria-hidden="true"><use href="#book"/></svg><span>规则</span></button>
       <button id="settings" title="画面设置" aria-label="画面设置"><svg class="icon" aria-hidden="true"><use href="#options"/></svg><span>设置</span></button>
       <button id="fullscreen" title="全屏" aria-label="全屏" hidden><svg class="icon" aria-hidden="true"><use href="#expand"/></svg></button>
@@ -56,6 +57,14 @@
   <main id="screen"><noscript>请启用 JavaScript 后重新打开牌桌。</noscript></main>
   <p id="toast" role="alert" hidden></p>
   <dialog id="inspection" aria-labelledby="riverTitle"></dialog>
+  <dialog id="endDialog" aria-labelledby="endTitle" aria-describedby="endNote">
+    <h2 id="endTitle">结束本桌对局？</h2>
+    <p id="endNote">确认后全桌停牌，无法继续。已公布的和牌或流局照常结算，未完局不计分。本场可以复盘，不计入战绩。</p>
+    <div class="actions">
+      <button id="cancelEnd" type="button" autofocus>继续打牌</button>
+      <button id="confirmEnd" type="button">确认结束</button>
+    </div>
+  </dialog>
   <dialog id="timerDialog" aria-labelledby="timerTitle">
     <form id="timerForm">
       <h2 id="timerTitle">调整本桌时限</h2>
@@ -70,6 +79,7 @@
   <dialog id="guide" aria-label="友人场规则">
     <div class="row"><h2>友人场规则</h2><button id="dismiss">关闭</button></div>
     <h3>入座</h3>
+    <p>真人填写 QQ 号即可建桌或申请入座。服务器只向腾讯请求头像，不核验 QQ 号归属。昵称可选，留空时显示号码后四位。号码、头像和昵称不能用于找回席位。请勿填写密码。</p>
     <p>建桌时选择二人或四人。房主可以直接邀请大肥鱼，也可在 QQ 群里 @大肥鱼 说「来打麻将，房号 123456」，再由房主同意申请。只有专用连接显示「已验证」。其他昵称和外接身份由玩家填写。</p>
     <p>满桌有外接牌手时，真人仍能申请。开局前房主可确认由大肥鱼优先让座，若它不在桌上，则由页面列出的外接牌手让座。开局后不换人。</p>
     <h3>玩法</h3>
@@ -86,6 +96,7 @@
     <p id="timerInfo">默认出牌 30 秒、应答 8 秒、结算 18 秒。</p>
     <p>房主可在开局前调整时限。超时默认过，必须出牌时优先摸切，鸣牌后按固定顺序打出一张合法牌。过和可能导致振听。</p>
     <h3>重连</h3>
+    <p>关网页不会结束对局。房主可在牌桌上点「结束」并确认，全桌立即停牌。已经公布的结算照常生效，未完成的一局不计分，已交的立直棒单列。终局页保留 30 分钟，可查看逐局复盘和复制战报。</p>
     <p>断线时保持席位，倒计时继续。网络恢复或切回前台时自动同步。勾选「记住本机席位」后，关闭网页或 App 也能在同一浏览器或 App 恢复。共用设备请取消勾选。</p>
     <p>退出、房间过期、清除数据或换设备后，房号无法代替席位凭据。席位记录最长保留 24 小时，牌桌以服务器时间为准。</p>
     <h3>和大肥鱼复盘</h3>

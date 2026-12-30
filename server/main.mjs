@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { createTableServer } from './http.mjs';
+import { fetchQQ } from './avatars.mjs';
 
 process.umask(0o077);
 const port = Number(process.env.PORT ?? 4317);
@@ -15,6 +16,8 @@ if (trustProxy && (!origin || !['127.0.0.1','::1'].includes(host))) {
   throw Error('TRUST_PROXY requires a loopback listener and PUBLIC_ORIGIN');
 }
 const fishKey = process.env.FISH_KEY_FILE ? readFileSync(process.env.FISH_KEY_FILE, 'utf8').trim() : undefined;
-const app = createTableServer({filename, limit: Number(process.env.ROOM_LIMIT ?? 16), origin, basePath, trustProxy, fishKey});
+const fishImage = process.env.FISH_QQ_AVATAR_FILE ? readFileSync(process.env.FISH_QQ_AVATAR_FILE) : undefined;
+const fetchAvatar = qq => fetchQQ(qq,process.env.QQ_AVATAR_SOCKET);
+const app = createTableServer({filename, limit: Number(process.env.ROOM_LIMIT ?? 16), origin, basePath, trustProxy, fishKey, fishImage, fetchAvatar});
 app.server.listen(port, host, () => console.log('Fish Riichi', (origin ?? 'http://' + (host === '::1' ? '[::1]' : host) + ':' + port) + basePath));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close());

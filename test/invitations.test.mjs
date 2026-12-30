@@ -25,6 +25,26 @@ function setup(t,size=2){
   return {table,code,command,view,poll,qq,fishKey,advance:ms=>{now+=ms;table.tick()}};
 }
 
+test('a host stop releases the verified participant and keeps the pairing private',t=>{
+  const {table,command,view,poll}=setup(t);
+  poll();
+  command('inviteFish');
+  const fish=poll();
+  command('ready',{ready:true},fish.token);
+  command('start');
+  assert.throws(()=>command('end',{},fish.token),/host_only/);
+  const end=command('end');
+  assert.equal(end.reviewCode,fish.reviewCode);
+  const participant=view(fish.token);
+  assert.equal(participant.phase,'finished');
+  assert.equal(participant.reviewCode,undefined);
+  assert.equal(participant.final.endedEarly,true);
+  assert.equal(poll(),undefined);
+  const other=table.create({name:'新房主',size:2});
+  table.command(other.state.code,other.token,{op:'inviteFish'});
+  assert.equal(poll().code,other.state.code);
+});
+
 test('web invitation needs the host, one online participant and no public claim data',t=>{
   const {table,code,command,view,poll,fishKey,advance}=setup(t);
   for(const size of ['2',3,0,null])assert.throws(()=>table.create({name:'主',size}),/invalid_size/);
@@ -124,7 +144,7 @@ test('authenticated connector, local QQ call, duplicate polls and a lost runner'
     if(existsSync(file))unlinkSync(file);
     rmdirSync(dir);
   });
-  const app=createTableServer({fishKey,basePath:'/test/'});
+  const app=createTableServer({fishKey,basePath:'/test/',fetchAvatar:async()=>null});
   app.server.listen(0,'127.0.0.1');
   await once(app.server,'listening');
   t.after(()=>app.close());
@@ -135,7 +155,7 @@ test('authenticated connector, local QQ call, duplicate polls and a lost runner'
     assert.equal(res.status,status);
     return res.json();
   }
-  const h=await post('api/rooms',{size:2,name:'host'},'',201);
+  const h=await post('api/rooms',{size:2,name:'host',qq:'10101'},'',201);
   const code=h.state.code, path='api/rooms/'+code+'/command';
   for(const tok of [h.token,key(),''])assert.equal((await post('api/fish',{op:'poll'},tok,401)).error,'unauthorized');
   let now=0,starts=0,active=false;

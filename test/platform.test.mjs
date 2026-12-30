@@ -32,6 +32,69 @@ function arg(turn) {
   return {op:'act', requestId:randomUUID(),turnId:turn.id,actionId:turn.options[0].id};
 }
 
+for(const size of [2,4])test('only the host can end a live '+size+'-player table and the stop survives retries',t=>{
+  let now=1000;
+  const p=opened(t,{clock:()=>now});
+  const host=p.create({name:'主',size});
+  const {code}=host.state;
+  const guests=Array.from({length:size-1},(_,i)=>sit(p,host,'客'+i));
+  const end=who=>p.command(code,who.token,{op:'end'}).state;
+  assert.throws(()=>end(host),/not_playing/);
+  p.command(code,host.token,{op:'start'});
+  assert.throws(()=>end(guests[0]),/host_only/);
+  assert.throws(()=>end({...host,token:'x'.repeat(43)}),/invalid_session/);
+  const {token,state}=current(p,{code,tokens:[host,...guests].map(x=>x.token)});
+  const action=arg(state.board.turn);
+  now=state.board.turn.deadline;
+  p.tick();
+  const result=end(host);
+  assert.equal(result.phase,'finished');
+  assert.equal(result.final.endedEarly,true);
+  assert.deepEqual(result.final.scores,Array(size).fill(25000));
+  assert.equal(result.final.hands.length,1);
+  assert.equal(result.final.hands[0].type,'interrupted');
+  assert.equal(result.final.hands[0].counts[state.seat].timeouts,1);
+  for(const guest of guests)assert.deepEqual(p.state(code,guest.token).final,result.final);
+  assert.deepEqual(end(host),result);
+  assert.throws(()=>p.command(code,token,action),/not_playing/);
+  const row=p.db.prepare('SELECT * FROM rooms WHERE code=?').get(code);
+  assert.equal(row.next,null);
+  assert(!('game' in JSON.parse(row.body)));
+  assert.doesNotMatch(JSON.stringify(result.final),/tiles|baopai|_pai|turnId|reply|pending/);
+  now+=30*60_000;
+  assert.throws(()=>p.state(code,host.token),/room_gone/);
+});
+
+test('early end preserves a displayed win, rotating winds and unallocated riichi sticks',t=>{
+  const p=opened(t,{clock:()=>100});
+  for(const resolving of [true,false]){
+    const host=p.create({name:'主',size:2});
+    const {code}=host.state;
+    sit(p,host,'客');
+    p.command(code,host.token,{op:'start'});
+    const room=p.load(code);
+    const g=room.game;
+    g.model.player_id=[1,0];
+    g.model.lizhibang=1;
+    g.model.defen=[24000,25000];
+    if(resolving){
+      g.outcome={type:'ron',winner:0,from:1,delta:[13000,-12000],yaku:[{name:'立直'}],han:4,fu:40};
+      g.repeat=true;
+    }
+    p.persist(room);
+    const {final}=p.command(code,host.token,{op:'end'}).state;
+    assert.equal(final.hands.length,1);
+    assert.equal(final.sticks,resolving?0:1);
+    assert.deepEqual(final.scores,resolving?[12000,38000]:[24000,25000]);
+    if(resolving){
+      assert.equal(final.hands[0].winner,1);
+      assert.equal(final.hands[0].from,0);
+      assert.deepEqual(final.hands[0].delta,[-12000,13000]);
+      assert.deepEqual(final.hands[0].yaku,['立直']);
+    }
+  }
+});
+
 test('the host sets clocks before start, changing them requires renewed consent and survives reload',t=>{
   const p=opened(t,{clock:()=>5000});
   const timing={move:90,reaction:16,settlement:22};

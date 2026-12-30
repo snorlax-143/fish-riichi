@@ -6,6 +6,15 @@
 
 [systemd 单元](../deploy/fish-riichi.service) 固定使用非特权用户 `fish-riichi`。SQLite 和 WAL 位于私有状态目录 `/var/lib/fish-riichi`，独立于代码版本目录。默认最多保留 16 桌，V8 老生代 192 MiB，systemd 内存硬上限 320 MiB。主机还需为系统、网关及其他应用预留资源。
 
+## QQ 头像
+
+牌桌进程保留仅回环联网限制。部署者把大肥鱼 QQ 头像原图以 root 所有、0600 权限放在 `/etc/fish-riichi/fish-qq.png`。通过 [systemd 附加配置](../deploy/avatars.conf) 的 LoadCredential 供进程只读使用，原图无需进入公开 Git 仓库。
+
+1. 安装 [取图脚本](../deploy/qq-avatar) 至 `/usr/local/libexec/fish-riichi/qq-avatar`，由 root 管理，权限 0755。运行时使用 Python 3 标准库及主机的 HTTPS 信任根。
+2. 将 [套接字单元](../deploy/fish-avatar.socket) 和 [服务模板](../deploy/fish-avatar@.service) 放在 `/etc/systemd/system/`，将 `avatars.conf` 放在 `/etc/systemd/system/fish-riichi.service.d/`。执行 `systemctl daemon-reload` 和 `systemctl enable --now fish-avatar.socket`。主牌桌服务在下次空闲发布时应用配置。
+3. 确认 `/run/fish-avatar.sock` 权限为 0600，所有者为牌桌用户。每次登录只传一行 QQ 数字，临时进程仅向腾讯固定地址请求头像，不跟随重定向。没有外部图片地址参数。超时、服务异常或图片过大时显示默认头像。
+4. 服务器仅将图片字节与随机成员 ID 关联，成员退出或房间删除时一并移除。浏览器可以私有缓存头像 5 分钟。不要为登录接口开启请求体日志，号码不能用于登录其他人的席位。
+
 ## 持续交付
 
 1. `main` 推送、面向 `main` 的 PR 与手动运行都会执行 [Table checks](../.github/workflows/checks.yml)。只有在仓库变量 `RIICHI_DEPLOY=enabled` 时，`main` 的推送与手动运行可进入发布任务。其他分支和 PR 不取得生产凭据。

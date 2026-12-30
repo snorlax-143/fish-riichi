@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""Socket-activated helper. Input is one QQ number. Output is image bytes."""
+import http.client
+import re
+import sys
+
+
+def main():
+    raw = sys.stdin.buffer.readline(14)
+    if not re.fullmatch(rb'[1-9][0-9]{4,11}\n', raw):
+        return
+    qq = raw[:-1].decode('ascii')
+    conn = http.client.HTTPSConnection('q1.qlogo.cn', timeout=3)
+    try:
+        conn.request('GET', '/g?b=qq&nk=' + qq + '&s=100')
+        res = conn.getresponse()
+        if res.status != 200:
+            return
+        image = res.read(65537)
+        if 0 < len(image) <= 65536:
+            sys.stdout.buffer.write(image)
+    finally:
+        conn.close()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, http.client.HTTPException):
+        pass  # Never log the number or an upstream response.

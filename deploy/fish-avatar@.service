@@ -1,0 +1,28 @@
+[Unit]
+Description=Fetch one QQ portrait for Fish Riichi
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/fish-riichi/qq-avatar
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+DynamicUser=yes
+User=fish-avatar
+RuntimeMaxSec=6
+MemoryMax=40M
+TasksMax=4
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+InaccessiblePaths=-/var/lib/fish-riichi -/etc/fish-riichi

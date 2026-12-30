@@ -131,7 +131,9 @@ function summarize(row,query) {
   const d=JSON.parse(row.data);
   const title=(d.size===2?'二人':'四人')+(d.format==='east'?'东风':'半庄');
   if(!d.final)return {status:'playing',text:'本群这桌'+title+'还在进行，已到'+handName(d.current)+'。终局后再聊打法。'};
-  const result=title+'，鱼鱼第'+d.final.rank+'名，终局 '+d.final.score+' 点。';
+  const result=d.final.endedEarly
+    ?title+'，房主提前结束，鱼鱼当时 '+d.final.score+' 点，不计入战绩。'
+    :title+'，鱼鱼第'+d.final.rank+'名，终局 '+d.final.score+' 点。';
   const hands=d.hands.filter(h=>(query.round==null||query.round===h.round)&&(query.hand==null||query.hand===h.hand)
     &&(query.honba==null||query.honba===h.honba));
   const ends=hands.slice(-4).map(h=>handName(h)+' '+h.type+'，鱼鱼本次结算 '+point(h.delta)+' 点。');
@@ -191,7 +193,7 @@ export function openDiary(filename,{clock=Date.now}={}) {
   const read=db.prepare('SELECT * FROM matches WHERE id=?');
   const link=db.prepare('UPDATE matches SET bucket=?,pairing=NULL WHERE bucket IS NULL AND code=? AND pairing=? AND updated>=?');
   const put=db.prepare('UPDATE matches SET data=?,updated=?,phase=? WHERE id=? AND phase<2');
-  const recent=db.prepare('SELECT data,code FROM matches WHERE bucket=? AND phase=2 AND updated>=? ORDER BY updated DESC,rowid DESC LIMIT 10');
+  const recent=db.prepare("SELECT data,code FROM matches WHERE bucket=? AND phase=2 AND updated>=? AND json_extract(data,'$.final.endedEarly') IS NOT 1 ORDER BY updated DESC,rowid DESC LIMIT 10");
   const latest=db.prepare('SELECT data FROM matches WHERE bucket=? AND (? IS NULL OR code=?) AND phase>0 AND updated>=? AND (phase=2 OR updated>=?) ORDER BY updated DESC,rowid DESC LIMIT 1');
   const purge=db.prepare('DELETE FROM matches WHERE updated<? OR (phase<2 AND updated<?) OR (phase=2 AND bucket IS NULL AND updated<?) OR id IN (SELECT id FROM matches ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 100)');
   let lastClean=-Infinity;
@@ -236,7 +238,17 @@ export function openDiary(filename,{clock=Date.now}={}) {
     if(state.phase==='finished'){
       const result=state.final;
       if(!result || !Number.isSafeInteger(result.rank[state.seat])||!Number.isSafeInteger(result.scores[state.seat]))return;
-      data.final={score:result.scores[state.seat],rank:result.rank[state.seat]};
+      data.final={score:result.scores[state.seat],rank:result.rank[state.seat],
+        ...(result.endedEarly===true && {endedEarly:true})};
+      // A reconnect or an early stop may skip the last settlement window.
+      // The table recap uses fixed seat indexes even when the dealer rotates.
+      for(const h of result.hands??[]){
+        if(h.type==='interrupted'||data.hands.some(v=>v.serial===h.serial))continue;
+        const fact=accounting({...h,wind:state.seat,outcome:h});
+        if(Number.isSafeInteger(fact.delta))data.hands.push(fact);
+      }
+      data.hands.sort((a,b)=>a.serial-b.serial);
+      if(result.truncated||data.hands.length>80){data.hands=data.hands.slice(-80);data.handsTruncated=true}
     }else{
       const b=state.board;
       if(!b||b.serial<(data.current?.serial??-1))return;

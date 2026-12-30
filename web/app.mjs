@@ -1,11 +1,15 @@
 import { label, tile, winds, meld, markPublic } from './tiles.mjs';
-import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin, faceClass } from './scene.mjs';
+import { setupScene, showTable, leaveTable, selectTile, callName, limitName, throwOrigin, faceClass, portraitPath } from './scene.mjs';
 import { seatStore } from './seat.mjs';
 
 const el = id => document.getElementById(id);
 const screen = el('screen');
 const icon = name => '<svg class="icon" aria-hidden="true"><use href="#'+name+'"/></svg>';
-const portrait = (person,seat) => '<span aria-hidden="true" class="portrait '+faceClass(person,seat)+'"></span>';
+function portrait(person,seat,style='portrait') {
+  const path=portraitPath(person);
+  const tag=style==='shot'?'i':'span';
+  return `<${tag} aria-hidden="true" class="${style} ${faceClass(person,seat)}${path?' qqFace':''}">${path?`<img src="${path}" alt="">`:''}</${tag}>`;
+}
 let cinema, entryDraft={};
 const code = new URLSearchParams(location.search).get('room');
 const invitation = /^[1-9]\d{5}$/.test(code) ? code : '';
@@ -15,6 +19,8 @@ const seats = seatStore(prefix);
 let session, state, poll, pending = false, selection, declaring = false;
 let offset = 0, hideAlert, recovering = false, returnSeats=[], lastSave=0;
 const messages = {
+  invalid_qq:'请填写 5 到 12 位 QQ 号，首位不能为 0。',
+  name_contains_qq:'为保护隐私，请不要将完整 QQ 号用作昵称。',
   invalid_name: '昵称需为 1 到 12 个字，请避开控制符和特殊符号。',
   invalid_timing:'请按提示填写各阶段的整数秒数。',
   invalid_session: '席位已失效，可能是申请被拒绝、房主移除了你或牌局已开始。',
@@ -94,6 +100,8 @@ function reviewControl(s){
 }
 function home(join = !!invitation) {
   leaveTable();
+  el('endMatch').hidden=true;
+  if(el('endDialog').open)el('endDialog').close();
   document.body.dataset.phase='home';
   document.title='大肥鱼雀室 · 日式麻将';
   el('status').textContent='友人场';
@@ -110,7 +118,11 @@ function home(join = !!invitation) {
         ${action('createTab','创建牌桌',join?'':'on')}
         ${action('joinTab','加入牌桌',join?'on':'')}
       </div>
-      <label class="field">你的昵称<span>${icon('user')}<input name="name" required maxlength="24" placeholder="输入桌上显示的名字" autocomplete="off"></span></label>
+      <div class="account">
+        <label class="field">QQ 号登录<span>${icon('user')}<input name="qq" required inputmode="numeric" pattern="[1-9][0-9]{4,11}" title="请填写 5 到 12 位 QQ 号" maxlength="12" placeholder="输入 QQ 号" autocomplete="off" aria-describedby="accountHint"></span></label>
+        <label class="field">昵称 <small>选填</small><span><input name="name" maxlength="24" placeholder="默认显示尾号" autocomplete="off"></span></label>
+      </div>
+      <p id="accountHint">使用 QQ 头像，不验证归属，无需密码。</p>
       ${join?`<label class="field">六位房间码<span>${icon('room')}<input name="room" required inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="请输入房间码" autocomplete="off"></span></label>`
         : `<div class="matchOptions"><fieldset><legend>牌桌人数</legend><div class="formats">
           ${choose('size','4','<b>四人</b><small>经典场</small>',true)}
@@ -126,6 +138,7 @@ function home(join = !!invitation) {
       ${action('preview',icon('watch')+'演出预览','watch')}
     </form></section>`;
   const fields=el('entry').elements;
+  fields.qq.value=entryDraft.qq??'';
   fields.name.value=entryDraft.name??'';
   fields.remember.checked=entryDraft.remember??true;
   if(join) fields.room.value=entryDraft.room??invitation;
@@ -146,7 +159,7 @@ function rememberEntry() {
 
 function lobby(s) {
   if (s.phase === 'pending') {
-    return `<div class="wait panel"><img src="./fish.svg" alt=""><p class="eyebrow">${format(s)} · ${s.code}</p>
+    return `<div class="wait panel">${portrait(s.me,0)}<p class="eyebrow">${format(s)} · ${s.code}</p>
       <h1>等待房主确认</h1><p>已用「${escape(s.me.name)}」申请入座。</p><p class="muted">${describeClock(s.timing)}</p>
       ${action('leave','撤回申请')}</div>`;
   }
@@ -176,12 +189,12 @@ function lobby(s) {
         <div><b>${identity(p)}</b><p>${i===0?'房主 · ':''}${p.id===s.me.id?'你 · ':''}${p.ready?'已准备':'未准备'}</p></div>
         ${s.host && i?action('remove','移出','link',false,p.id):''}</div>`;
     }).join('')}</div>
-    ${fish?`<div class="inviteFish"><img src="./fish.svg" alt=""><div><b>大肥鱼</b>
+    ${fish?`<div class="inviteFish"><img src="./api/avatars/fish" alt=""><div><b>大肥鱼</b>
       <p class="muted">${reserve?'有真人正在申请，请优先处理。':'开局前可为真人让座。也可以在群里 @大肥鱼 邀请。'}</p></div>
       <div class="actions">${s.fish==='available' && !reserve?action('copyQQ','复制 QQ 邀请','link'):''}${fish}</div></div>`:''}
     ${s.reviewCode?`<div class="row reviewRow"><span>终局后可在关联群里问大肥鱼的打法。</span>${reviewControl(s)}</div>`:''}
     ${requests.length?`<h3>入座申请</h3>${requests.map(p=>`<div class="row request">
-      <b>${identity(p)}</b><div class="actions">${action('reject','婉拒','link',false,p.id)}${action('accept',outgoing && p.kind==='human' ? '同意 · '+escape(outgoing.name)+' 让座':'同意入座',
+      <b>${portrait(p,0)}${identity(p)}</b><div class="actions">${action('reject','婉拒','link',false,p.id)}${action('accept',outgoing && p.kind==='human' ? '同意 · '+escape(outgoing.name)+' 让座':'同意入座',
         'primary',full && (!outgoing || p.kind!=='human'),p.id)}</div>
     </div>`).join('')}`:''}
     <p class="muted">${note}</p>
@@ -190,14 +203,42 @@ function lobby(s) {
   </div>`;
 }
 
+function recap(s) {
+  return (s.final.hands??[]).map(h=>{
+    const title=winds[h.round]+'一二三四'[h.hand]+'局'+(h.honba?' · '+h.honba+' 本场':'');
+    const name=i=>s.seats[i].name;
+    const result=h.type==='interrupted'?'未完局，未结算':h.type==='draw'?translate(h.reason):
+      name(h.winner)+(h.type==='tsumo'?' 自摸':' 荣和，'+name(h.from)+' 放铳');
+    const yaku=[...(h.yaku??[]).map(translate), h.han?h.han+' 番':'', h.fu?h.fu+' 符':''].filter(Boolean).join(' · ');
+    const changes=h.delta?.map((n,i)=>name(i)+' '+(n>0?'+':'')+num(n)).join('　');
+    const notes=h.counts.map((v,i)=>name(i)+' 出牌 '+v.discards+' 张'+
+      (v.timeouts?'，超时 '+v.timeouts+' 张':'')+(v.riichiAuto?'，立直自动 '+v.riichiAuto+' 张':'')).join('　');
+    return {title,result,detail:[yaku,changes,notes].filter(Boolean)};
+  });
+}
+
+function finalNote(s) {
+  if(!s.final.endedEarly)return '';
+  return '房主提前结束，当前点数不计入战绩。'+(s.final.sticks?'桌面另有 '+s.final.sticks+' 根立直棒未分配。':'');
+}
+
 function finished(s) {
   const order = s.seats.map((p,i)=>({...p,seat:i,rank:s.final.rank[i], score:s.final.scores[i]})).sort((a,b)=>a.rank-b.rank);
+  const hands=recap(s);
   return `<div class="panel end"><div class="eyebrow">${format(s)} · ${s.code}</div>
-    <h1>终局排名</h1>${order.map(p=>`<div class="standing ${p.rank===1?'champion':''} ${p.id===s.me.id?'mine':''}">
+    <h1>${s.final.endedEarly?'对局已提前结束':'终局排名'}</h1>
+    ${s.final.endedEarly?`<p class="muted">${finalNote(s)}</p>`:''}
+    ${order.map(p=>`<div class="standing ${p.rank===1&&!s.final.endedEarly?'champion':''} ${p.id===s.me.id?'mine':''}">
       <span class="place">${p.rank}<small> 位</small></span>${portrait(p,p.seat)}
       <b>${identity(p)} ${p.id===s.me.id?'（你）':''}</b>
       <strong>${num(p.score)} <small>点</small></strong></div>`).join('')}
-    <div class="actions">${action('result','复制战报')}${reviewControl(s)}${action('home','返回雀室','primary')}</div></div>`;
+    <div class="actions">${action('result','复制战报')}${reviewControl(s)}${action('home','返回雀室','primary')}</div>
+    ${hands.length?`<section class="recap"><h2>对局复盘</h2>
+      ${s.final.truncated?'<p>仅保留最近 80 条记录。</p>':''}
+      ${hands.map(({title,result,detail})=>`<details ${hands.length<=3?'open':''}>
+        <summary><b>${escape(title)}</b> ${escape(result)}</summary>
+        ${detail.map(line=>`<p>${escape(line)}</p>`).join('')}
+      </details>`).join('')}</section>`:''}</div>`;
 }
 
 function river(tiles, latest, columns) {
@@ -247,7 +288,7 @@ function resultPanel(s) {
     ${r.ura.length?'<div class="ura">里宝指示 '+r.ura.map(p=>tile(p)).join('')+'</div>':''}`;
   return `<section class="settle"><div class="scorePaper">
     <div class="resultHead ${r.type}">
-      ${draw?'':'<i aria-hidden="true" class="shot '+faceClass(who,winner.seat)+'"></i>'}
+      ${draw?'':portrait(who,winner.seat,'shot')}
       <h2>${title}</h2>${draw?'':'<span>'+limitName(r)+'</span>'}
     </div>${detail}
     <div class="deltas">${r.delta.map((n,i)=>`<div class="${i===b.wind?'mine':''}">${winds[i]}家${i===b.wind?' · 你':''}
@@ -375,6 +416,8 @@ function refreshChoice(picked) {
 
 function render(previous) {
   if (previous?.phase!==state.phase) el('toast').hidden=true;
+  el('endMatch').hidden=!(state.phase==='playing' && state.host);
+  if(el('endMatch').hidden && el('endDialog').open)el('endDialog').close();
   document.body.dataset.phase=state.phase;
   document.title='房间 '+state.code+' · 大肥鱼雀室';
   el('status').textContent='已连接';
@@ -457,6 +500,7 @@ function connection(lost, message='正在重连，倒计时仍会继续') {
   document.body.classList.toggle('disconnected',lost);
   screen.inert=lost;
   if(lost) {
+    if(el('endDialog').open) el('endDialog').close();
     if(inspection.open) inspection.close();
     el('networkText').textContent=message;
     el('status').textContent='正在重连…';
@@ -551,7 +595,7 @@ function resume(saved){
 async function join(form) {
   const fields=Object.fromEntries(new FormData(form));
   const url=fields.room?'/api/rooms/'+fields.room+'/join':'/api/rooms';
-  const result=await api(url,{name:fields.name,format:fields.format,size:fields.size?Number(fields.size):undefined,
+  const result=await api(url,{qq:fields.qq,name:fields.name,format:fields.format,size:fields.size?Number(fields.size):undefined,
     ...(!fields.room && {timing:readTiming(fields)})});
   returnSeats=[];
   entryDraft={remember:!!fields.remember};
@@ -634,7 +678,8 @@ async function click(btn) {
   if (op==='result') {
     const lines=state.seats.map((p,i)=>({rank:state.final.rank[i],text:p.name+' '+num(state.final.scores[i])+' 点'}))
       .sort((a,b)=>a.rank-b.rank).map(p=>p.rank+' 位　'+p.text);
-    return copy(['大肥鱼雀室 · '+format(state), ...lines].join('\n'));
+    const record=recap(state).map(h=>[h.title,h.result,...h.detail].join('　'));
+    return copy(['大肥鱼雀室 · '+format(state),finalNote(state),...lines,...record].filter(Boolean).join('\n'));
   }
   if (op==='leave' && state.host && !confirm('解散后所有人都将离开这张牌桌，确定解散吗？')) return;
   if (op==='move'||op==='pick') {
@@ -681,6 +726,14 @@ screen.addEventListener('click',event=>{
   } else exclusive(()=>click(btn));
 });
 setupScene();
+el('endMatch').onclick=()=>{
+  if(state?.host && state.phase==='playing' && !recovering && !pending) el('endDialog').showModal();
+};
+el('cancelEnd').onclick=()=>el('endDialog').close();
+el('confirmEnd').onclick=()=>{
+  el('endDialog').close();
+  if(state?.host && state.phase==='playing' && !recovering) exclusive(()=>submit({op:'end'}));
+};
 el('rules').onclick=()=>{
   const t=state?.timing??(el('entry')?.elements.namedItem('preset')
     ?readTiming(Object.fromEntries(new FormData(el('entry')))):clocks.standard);

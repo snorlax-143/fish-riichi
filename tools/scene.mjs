@@ -160,6 +160,7 @@ try {
     window.paints=0;
     gl.drawArraysInstanced=function(...args){
       window.paints++;
+      window.lastPaint=performance.now();
       window.instances=args[3];
       return draw.apply(this,args);
     };
@@ -213,6 +214,9 @@ try {
   await page.locator('.portraitsReady').waitFor();
   assert.equal(await page.locator('canvas').count(),1);
   await page.waitForFunction(()=>!document.querySelector('.banner'));
+  // The CSS banner can finish before the asynchronous WebGL deal. Require
+  // that animation to stop first, then measure five actual idle frames.
+  await page.waitForFunction(()=>window.paints>0 && performance.now()-window.lastPaint>100);
   const paints=await page.evaluate(async()=>{
     const first=window.paints;
     for(let i=0;i<5;i++) await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -300,6 +304,9 @@ try {
     }
     if([390,768,844,1320,1920].includes(width)) await shot('riichi-'+width);
   }
+  // Finish the transition at the original viewport. Both layouts are
+  // measured at every size above and below, including the 2560px display.
+  await resize(1320,850);
   for(let i=0;i<4;i++) await op('next');
   await page.waitForFunction(()=>!document.querySelector('.banner'));
   assert.equal(await page.locator('.resultHead span').innerText(),'跳满');

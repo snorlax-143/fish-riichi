@@ -73,7 +73,8 @@ async function play(room, s){
     if(last!==s.phase){last=s.phase;console.log('143', label[s.phase]);}
     if(s.phase==='finished'){
       const r=await call('result');
-      console.log('终局名次',r.final.rank[r.seat],'点数',r.final.scores[r.seat]);
+      if(r.final.endedEarly)console.log('房主提前结束，点数',r.final.scores[r.seat]);
+      else console.log('终局名次',r.final.rank[r.seat],'点数',r.final.scores[r.seat]);
       await call('leave');return;
     }
     if(s.phase==='pending'||s.phase==='lobby'){

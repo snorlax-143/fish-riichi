@@ -14,7 +14,7 @@ if (out) mkdirSync(out, {recursive: true});
 const mount = process.env.TEST_BASE_PATH || '/riichi/';
 const fishKey = randomBytes(32).toString('base64url');
 let skew=0;
-const app = createTableServer({pollMs: 2200, basePath:mount, fishKey, clock:()=>Date.now()+skew});
+const app = createTableServer({fetchAvatar:async()=>null, pollMs: 2200, basePath:mount, fishKey, clock:()=>Date.now()+skew});
 app.server.listen(0, '127.0.0.1');
 await once(app.server, 'listening');
 const url = 'http://127.0.0.1:' + app.server.address().port + mount;
@@ -45,6 +45,7 @@ try {
   await host.goto(url);
   await phase(host,'home');
   await shot(host,'home');
+  await host.fill('[name=qq]','10101');
   await host.fill('[name=name]','房主');
   await host.click('[type=submit]');
   await phase(host,'lobby');
@@ -56,6 +57,7 @@ try {
     await p.goto(invite);
     await phase(p,'home');
     if(i===0) await shot(p,'join');
+    await p.fill('[name=qq]',String(10102+i));
     await p.fill('[name=name]',['青松','河豚','南风'][i]);
     await p.click('[type=submit]');
     await phase(p,'pending');
@@ -168,6 +170,7 @@ try {
   }
   const [a,b]=pair;
   await a.goto(url);
+  await a.fill('[name=qq]','11111');
   await a.fill('[name=name]','房主');
   await a.locator('label:has([name=size][value="2"])').click();
   await a.selectOption('[name=preset]','relaxed');
@@ -187,10 +190,12 @@ try {
   await rpc('api/rooms/'+assignment.code+'/command',assignment.token,{op:'ready',ready:true});
   await a.locator('[data-op=start]:enabled').waitFor();
   await a.locator('.verified').waitFor();
+  await a.locator('.occupied img[src="./api/avatars/fish"]').waitFor();
   await button(a,'copyReview').click();
   assert.match(await a.evaluate(()=>window.inviteText),/^关联复盘 [1-9]\d{5} [\w-]{16}$/);
   await shot(a,'duel-invited');
   await b.goto(a.url());
+  await b.fill('[name=qq]','11112');
   await b.fill('[name=name]','临时赶来的朋友');
   await b.click('[type=submit]');
   await phase(b,'pending');
@@ -321,6 +326,27 @@ try {
       }
     }
   }
+  assert.equal(await reopened.locator('#endMatch').isVisible(),false);
+  for(const size of screens){
+    await a.setViewportSize(size);
+    await a.click('#endMatch');
+    await a.locator('#endDialog[open]').waitFor();
+    assert.equal(await a.locator('#endDialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    if(size.width===390)await shot(a,'end-confirm');
+    await a.click('#cancelEnd');
+    await phase(a,'playing');
+  }
+  await a.click('#endMatch');
+  await a.click('#confirmEnd');
+  for(const p of pair){
+    await phase(p,'finished');
+    assert.match(await p.locator('.end').innerText(),/已提前结束/);
+    assert.match(await p.locator('.recap').innerText(),/未完局/);
+    assert.equal(await p.locator('.standing .qqFace img').count(),2);
+  }
+  await a.evaluate(()=>Promise.all(Array.from(document.querySelectorAll('.standing'))
+    .flatMap(el=>el.getAnimations().map(anim=>anim.finished))));
+  await shot(a,'end-mobile');
   const shared=await browser.newContext({viewport:screens[3],locale:'zh-CN'});
   const privateTab=await shared.newPage();
   privateTab.setDefaultTimeout(12000);
@@ -328,10 +354,12 @@ try {
   await privateTab.selectOption('[name=preset]','custom');
   await shot(privateTab,'mobile-timing');
   assert(await privateTab.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await privateTab.fill('[name=name]','临时');
+  await privateTab.fill('[name=qq]','123456789');
   await privateTab.uncheck('[name=remember]');
   await privateTab.click('[type=submit]');
   await phase(privateTab,'lobby');
+  assert.match(await privateTab.locator('.occupied').innerText(),/牌友·6789/);
+  assert(!privateTab.url().includes('123456789'));
   await privateTab.close();
   const clean=await shared.newPage();
   await clean.goto(url);

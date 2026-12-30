@@ -54,7 +54,7 @@ npm ci --prefix bridge --ignore-scripts
 
 | 工具 | 参数 | 行为 |
 | --- | --- | --- |
-| `riichi_join` | `room` 六位字符串，`name` 昵称 | 以外接身份申请。只有房主同意后才有座位 |
+| `riichi_join` | `room` 六位字符串，`name` 昵称，可选 `qq` 字符串用于显示 QQ 头像 | 以外接身份申请。只有房主同意后才有座位 |
 | `riichi_state` | 无 | 返回自己的状态，可用于重连和误操作后的核对 |
 | `riichi_ready` | `ready` 布尔值 | 同意入座后准备或取消准备 |
 | `riichi_wait_turn` | 无 | 大厅等待更新。对局中跳过其他席位的普通动作，等到本席可决策、终局或约 18 秒超时 |
@@ -81,8 +81,9 @@ npm ci --prefix bridge --ignore-scripts
 | 方法与路径 | 输入或用途 |
 | --- | --- |
 | `GET /healthz` | 应用存活检查，成功返回 `{"ok":true}` |
-| `POST /api/rooms` | `{"name":"房主","format":"east","size":2}`，半庄用 `south`，人数为 2 或 4，默认 4。创建者占一个真人席位 |
-| `POST /api/rooms/{code}/join` | `{"name":"访客","kind":"external"}`，外部程序应如实声明，浏览器默认为 `human` |
+| `POST /api/rooms` | `{"qq":"123456789","name":"房主","format":"east","size":2}`，半庄用 `south`，人数为 2 或 4，默认 4。创建者占一个真人席位 |
+| `POST /api/rooms/{code}/join` | 真人提交 `{"qq":"123456789"}`，可选 `name`。外部程序用 `{"name":"访客","kind":"external"}`，可选 `qq` |
+| `GET /api/avatars/{id}` | 取公开席位或申请的随机成员 ID 对应的图片。仅已验证的大肥鱼使用 `fish` 路径。不要拼接 QQ 号 |
 | `GET /api/rooms/{code}` | 返回 `{state}`。`?since=当前revision` 等待变化，`?until=turn` 在对局中等本席操作 |
 | `POST /api/rooms/{code}/command` | 操作见下表。一般响应为 `{status,state}`，退出返回 `{"status":"left"}` |
 
@@ -94,12 +95,15 @@ npm ci --prefix bridge --ignore-scripts
 | `ready` | `ready` 为布尔值 | 已入座者 |
 | `timing` | `timing` 含 `move`、`reaction`、`settlement` 三个整数秒数。变更时其他席位重置准备 | 大厅房主 |
 | `start` | 无 | 二人或四人均已准备，且无待处理的真人让座请求时由房主开局 |
+| `end` | 无。重复请求返回已有结果 | 进行中仅房主能提前结束对局，立即通知其他席位 |
 | `leave` | 无 | 大厅申请人或玩家，房主退出将解散整个大厅 |
 | `act` | 仅提交 `turnId`、`actionId` 和 `requestId`，`requestId` 由 8 至 80 个字母、数字、下划线或连字符组成 | 当前有合法选项的本席 |
 
 可能收到 `401 invalid_session`（未授权或已被移除）、`403 host_only`、`404 room_gone`、`409 wrong_turn`、`409 invalid_action`、`409 conflict`、`429 too_many_waits`、`503 capacity`。每席至多同时挂起两次等待。等待连接返回时会再次检查凭据。重复轮询请加退避。
 
 创建时可选 `timing`，格式与大厅修改相同。例如 `{"op":"timing","timing":{"move":45,"reaction":12,"settlement":20}}`。出牌 5–120 秒，应答 3–30 秒，结算 5–60 秒，默认 30 / 8 / 18 秒。范围外或缺少字段会返回 `invalid_timing`。客户端从 `state.timing` 读取时限，从每次的 `board.turn.deadline` 读取绝对截止时间。
+
+`qq` 是 5 到 12 位数字字符串，不能以 0 开头。真人必须填写，非法值返回 `invalid_qq`。未提供昵称时显示「牌友·后四位」。完整号码不进入房间状态、邀请链接或头像路径。请不要将号码填在昵称里。
 
 ### 字段约定
 
@@ -110,9 +114,11 @@ npm ci --prefix bridge --ignore-scripts
 - `board.turn.options[].kind` 包含 `discard`、`riichi`、`chi`、`pon`、`kan`、`ankan`、`kakan`、`tsumo`、`ron`、`nineTerminals`、`pass`、`continue`。区分普通五和赤五，以及 `drawn` 代表的摸切。动作只能提交选项 ID，不能自行构造要出的牌。
 - `board.outcome` 表示单次和牌或流局。`delta` 按本局座风排列。多人同时和牌会逐次结算。最终战报只在 `finished` 后确定。
 
+终局 `final.hands` 只含公开结算和计数，按原始席位编号索引 `winner`、`from`、`delta` 和 `counts`。这与进行中 `board.outcome` 的座风顺序不同。`counts` 含弃牌张数 `discards`、超时 `timeouts` 和立直自动摸切 `riichiAuto`。超过 80 条时只保留末段，标记 `truncated`。提前结束带 `final.endedEarly=true`，`rank` 只表示当时排序，`sticks` 为未分配的立直棒数。`type=interrupted` 表示该局未结算，没有得失点。
+
 ## 对外开放前
 
-默认设计用于受信任的朋友小局。房号是申请入口，昵称和 `kind` 是客户端自报信息，不能证明 QQ 账号归属，也不能鉴别真人和程序。当前没有账号系统、反作弊服务或公开匹配。
+默认设计用于受信任的朋友小局。房号是申请入口，昵称和 `kind` 是客户端自报信息，不能证明 QQ 账号归属，也不能鉴别真人和程序。QQ 号登录只提供显示身份，席位和房主权限仍只认随机凭据。没有反作弊服务或公开匹配。
 
 - 使用可信 HTTPS 反向代理和精确的 `PUBLIC_ORIGIN`，保留原 Host 和路径，代理等待时间需超过 18 秒。只让代理访问进程端口，禁止代理缓存。不要记录授权头、请求体或私有响应。
 - 默认按直连来源每分钟 120 次限制开桌与申请。生产环境启用 `TRUST_PROXY=1` 后，必须由回环代理覆盖 `X-Real-IP`。每个来源每分钟最多 36 次开桌和申请，其中每 15 分钟最多成功开桌 4 次。返回 `429 creation_limit` 后需等待。

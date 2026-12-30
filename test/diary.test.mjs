@@ -20,6 +20,28 @@ const game={code:'234567',me:{id:'fish',fish:true},seat:1,format:'east',size:2,p
     turn:{id:'now',options:[{id:'0',kind:'discard',tile:'s5'},{id:'1',kind:'riichi',tile:'s5'}]}}};
 const end={...game,phase:'finished',board:undefined,final:{rank:[2,1],scores:[17000,33000]}};
 const decision={turnId:'now',actionId:'0',goal:'defend'};
+test('early endings remain reviewable, recover missed results and never affect stats or history',t=>{
+  const db=openDiary(':memory:');
+  t.after(()=>db.close());
+  const a=id();
+  db.assign(a,group);
+  db.observe(a.ticket,game);
+  const final={...end.final,endedEarly:true,hands:[
+    {serial:4,round:0,hand:0,honba:1,type:'ron',winner:0,from:1,delta:[12000,-12000]},
+    {serial:6,round:0,hand:0,honba:2,type:'interrupted'}]};
+  db.observe(a.ticket,{...end,final});
+  const r=db.review(group);
+  assert.equal(r.status,'finished');
+  assert.match(r.text,/提前结束.*不计入战绩/);
+  assert.match(r.text,/放铳.*-12000/);
+  assert.doesNotMatch(r.text,/第1名|2 本场/);
+  assert.equal(db.history(a.ticket),'');
+  assert.equal(db.review(group,{stats:true}).status,'none');
+  const b=id();
+  db.assign(b,group);
+  db.observe(b.ticket,end);
+  assert.match(db.review(group,{stats:true}).text,/1 场/);
+});
 test('long poll recovers forced discards once, never turning them into strategic decisions',t=>{
   const db=openDiary(':memory:');
   t.after(()=>db.close());
@@ -164,6 +186,9 @@ test('complete live duel is readable after a local restart, with no credentials,
     if(own&&option.kind!=='continue')records++;
     if(count===15){db.close();db=openDiary(file)}
   }
+  assert.equal(view().final.endedEarly,undefined);
+  assert(view().final.hands.length>0);
+  assert(view().final.hands.every(h=>h.delta?.length===2 && h.counts.length===2));
   const result=db.review(group,{code});
   assert.equal(result.status,'finished');
   assert.match(result.text,/终局 \d+ 点/);
