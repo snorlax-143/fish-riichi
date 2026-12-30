@@ -51,6 +51,9 @@ const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').rep
 const num = n => n.toLocaleString('zh-CN');
 const format = s => (s.size === 2 ? '二人' : '四人') + (s.format === 'east' ? '东风' : '半庄');
 const identity = p => escape(p.name) + (p.fish ? ' <small class="verified">已验证</small>' : p.kind === 'external' ? ' <small>外接</small>' : '');
+const seatLabel = p => p.fish
+  ? '大肥鱼 <small class="verified checkMark" aria-label="已验证" title="已验证的大肥鱼">✓</small>'
+  : identity(p);
 const action = (op, text, theme='', disabled=false, id='') =>
   `<button type="button" class="${theme}" data-op="${op}" data-id="${escape(id)}" ${disabled?'disabled':''}>${text}</button>`;
 function toast(message) {
@@ -351,7 +354,7 @@ function play(s) {
     const backs=dir==='bottom'?'':'<div class="backs '+dir+'" aria-hidden="true">'
       + '<i></i>'.repeat(13 - 3*p.melds.length) + '</div>';
     return `${backs}<div data-wind="${p.wind}" class="chair ${dir} ${p.wind===b.activeWind?'active':''}">
-      ${portrait(who,p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${identity(who)}</div>
+      ${portrait(who,p.seat)}<b class="wind">${winds[p.wind]}</b><div class="player"><div title="${escape(who.name)}">${seatLabel(who)}</div>
       <strong>${num(p.score)}</strong>${p.riichi?' <small class="stick">立直</small>':''}</div>
       ${b.outcome?'':`<button type="button" class="inspectSeat" aria-haspopup="dialog" title="放大牌河" aria-label="查看${winds[p.wind]}家${escape(who.name)}的牌河"></button>`}</div>
       <div class="river ${dir}${density}" data-wind="${p.wind}">${river(p.discards,lastDiscard,duel?14:6)}</div>

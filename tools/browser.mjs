@@ -327,26 +327,38 @@ try {
     }
   }
   assert.equal(await reopened.locator('#endMatch').isVisible(),false);
-  for(const size of screens){
-    await a.setViewportSize(size);
-    await a.click('#endMatch');
-    await a.locator('#endDialog[open]').waitFor();
-    assert.equal(await a.locator('#endDialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-    if(size.width===390)await shot(a,'end-confirm');
-    await a.click('#cancelEnd');
-    await phase(a,'playing');
+  // Closing the host's tab must preserve both the live seat and its stop
+  // control. Open a separate document with just the remembered credential.
+  const hostContext=a.context();
+  await a.close();
+  const returned=pair[0]=await hostContext.newPage();
+  returned.setDefaultTimeout(12000);
+  returned.on('pageerror',err=>errors.push(err.message));
+  await returned.goto(url);
+  await phase(returned,'playing');
+  assert.equal(returned.url(),reopened.url());
+  for(const size of [{width:320,height:568},...screens]){
+    await returned.setViewportSize(size);
+    assert(await returned.locator('header .brand span').evaluate(el=>
+      el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)+1 && document.documentElement.scrollWidth<=innerWidth));
+    await returned.click('#endMatch');
+    await returned.locator('#endDialog[open]').waitFor();
+    assert.equal(await returned.locator('#endDialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    if(size.width===390)await shot(returned,'end-confirm');
+    await returned.click('#cancelEnd');
+    await phase(returned,'playing');
   }
-  await a.click('#endMatch');
-  await a.click('#confirmEnd');
+  await returned.click('#endMatch');
+  await returned.click('#confirmEnd');
   for(const p of pair){
     await phase(p,'finished');
     assert.match(await p.locator('.end').innerText(),/已提前结束/);
     assert.match(await p.locator('.recap').innerText(),/未完局/);
     assert.equal(await p.locator('.standing .qqFace img').count(),2);
   }
-  await a.evaluate(()=>Promise.all(Array.from(document.querySelectorAll('.standing'))
+  await returned.evaluate(()=>Promise.all(Array.from(document.querySelectorAll('.standing'))
     .flatMap(el=>el.getAnimations().map(anim=>anim.finished))));
-  await shot(a,'end-mobile');
+  await shot(returned,'end-mobile');
   const shared=await browser.newContext({viewport:screens[3],locale:'zh-CN'});
   const privateTab=await shared.newPage();
   privateTab.setDefaultTimeout(12000);
